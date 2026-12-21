@@ -18,6 +18,31 @@ object SpeechTranscriber {
     private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
     private const val MODEL_DIR = "vosk-model-small-ru-0.22"
 
+    fun modelDirectory(context: Context): File = File(context.filesDir, MODEL_DIR)
+
+    suspend fun ensureModelReady(context: Context, onProgress: (String) -> Unit = {}): File =
+        withContext(Dispatchers.IO) {
+            val modelDirectory = modelDirectory(context)
+            if (!isModelReady(modelDirectory)) {
+                val zipFile = File(context.cacheDir, "$MODEL_DIR.zip")
+                onProgress("Загрузка русской модели распознавания…")
+                downloadModel(zipFile) { downloaded, total ->
+                    onProgress(if (total > 0) "Загрузка модели: " + (downloaded / 1024 / 1024) +
+                        " из " + (total / 1024 / 1024) + " МБ" else
+                        "Загружено: " + (downloaded / 1024 / 1024) + " МБ")
+                }
+                onProgress("Распаковка модели…")
+                if (modelDirectory.exists()) modelDirectory.deleteRecursively()
+                modelDirectory.mkdirs()
+                unzipModel(zipFile, modelDirectory)
+                zipFile.delete()
+                check(isModelReady(modelDirectory)) {
+                    "Русская модель распаковалась некорректно. Повторите загрузку."
+                }
+            }
+            modelDirectory
+        }
+
     suspend fun transcribe(context: Context, wavFile: File, onProgress: (String) -> Unit): String =
         withContext(Dispatchers.IO) {
             val modelDirectory = File(context.filesDir, MODEL_DIR)
