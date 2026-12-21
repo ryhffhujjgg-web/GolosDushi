@@ -253,7 +253,7 @@ fun AnalysisScreen(dir: File) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    var files by remember { mutableStateOf(dir.listFiles()?.filter { it.extension.equals("wav", true) }?.sortedByDescending { it.lastModified() } ?: emptyList()) }
+    var files by remember { mutableStateOf(loadAnalysisWavs(dir)) }
     var metrics by remember { mutableStateOf<Metrics?>(null) }
     var selected by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf("") }
@@ -267,7 +267,7 @@ fun AnalysisScreen(dir: File) {
     Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
         Text("Анализ записей", color = Color.White, style = MaterialTheme.typography.titleLarge)
         Text("Расшифровка выполняется на телефоне. После первой загрузки языковой модели интернет для распознавания не нужен.", color = Color.LightGray)
-        OutlinedButton(onClick = { files = dir.listFiles()?.filter { it.extension.equals("wav", true) }?.sortedByDescending { it.lastModified() } ?: emptyList() }) { Text("Обновить список") }
+        OutlinedButton(onClick = { files = loadAnalysisWavs(dir); selected = null; metrics = null; transcript = ""; error = ""; speechStatus = "Список записей обновлён." }) { Text("Обновить список") }
         files.forEach { f ->
             TextButton(onClick = {
                 selected = f
@@ -394,3 +394,10 @@ private fun measureWav(file: File): Metrics {
 }
 private fun leInt(b: ByteArray, p: Int): Int = (b[p].toInt() and 255) or ((b[p+1].toInt() and 255) shl 8) or ((b[p+2].toInt() and 255) shl 16) or (b[p+3].toInt() shl 24)
 private fun leShort(b: ByteArray, p: Int): Int = (b[p].toInt() and 255) or ((b[p+1].toInt() and 255) shl 8)
+
+
+private fun loadAnalysisWavs(dir: File): List<File> =
+    if (!dir.exists()) emptyList() else dir.walkTopDown()
+        .filter { it.isFile && it.extension.equals("wav", true) && it.length() > 44L }
+        .sortedByDescending { it.lastModified() }
+        .toList()
