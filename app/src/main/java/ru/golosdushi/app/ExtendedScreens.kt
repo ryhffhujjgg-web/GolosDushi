@@ -69,25 +69,156 @@ fun PeopleScreen() {
 
 @Composable
 fun QuietRoomScreen() {
-    var minutes by remember { mutableIntStateOf(5) }
-    var left by remember { mutableIntStateOf(0) }
-    var running by remember { mutableStateOf(false) }
-    LaunchedEffect(running) {
-        while (running && left > 0) { delay(1000); left-- }
-        if (left <= 0) running = false
+    val context = LocalContext.current
+    var minutes by remember { mutableIntStateOf(10) }
+    var secondsLeft by remember { mutableIntStateOf(0) }
+    var active by remember { mutableStateOf(false) }
+    var selectedSound by remember { mutableStateOf(QuietSound.RAIN) }
+    var volume by remember { mutableFloatStateOf(0.55f) }
+    var soundError by remember { mutableStateOf("") }
+    var breathing by remember { mutableStateOf(false) }
+    var breathPhase by remember { mutableStateOf("Вдох") }
+    var breathSeconds by remember { mutableIntStateOf(4) }
+
+    DisposableEffect(Unit) {
+        onDispose { QuietAudioEngine.stop() }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Тихая комната", color = Color.White, style = MaterialTheme.typography.titleLarge)
-        Text("Таймер спокойного сеанса. Приложение не генерирует звук и не записывает окружающую среду.", color = Color.LightGray)
-        if (!running) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(5, 10, 30, 60).forEach { m ->
-                FilterChip(selected = minutes == m, onClick = { minutes = m }, label = { Text(m.toString() + " мин") })
+
+    LaunchedEffect(active) {
+        while (active && secondsLeft > 0) {
+            delay(1000)
+            secondsLeft--
+        }
+        if (active && secondsLeft <= 0) {
+            active = false
+            QuietAudioEngine.stop()
+        }
+    }
+
+    LaunchedEffect(breathing) {
+        val phases = listOf("Вдох" to 4, "Пауза" to 2, "Выдох" to 6)
+        var index = 0
+        while (breathing) {
+            val phase = phases[index % phases.size]
+            breathPhase = phase.first
+            for (s in phase.second downTo 1) {
+                breathSeconds = s
+                delay(1000)
+                if (!breathing) break
+            }
+            index++
+        }
+    }
+
+    fun beginSession() {
+        try {
+            QuietAudioEngine.start(selectedSound, volume)
+            soundError = ""
+            secondsLeft = minutes * 60
+            active = true
+        } catch (e: Exception) {
+            soundError = "Не удалось запустить звук: ${e.message ?: "ошибка аудиосистемы"}"
+            QuietAudioEngine.stop()
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Пространство для отдыха", color = Color.White, style = MaterialTheme.typography.titleLarge)
+        Text("Выберите мягкий звуковой фон, настройте громкость и продолжительность. Звук создаётся приложением локально — интернет не нужен.",
+            color = Color.LightGray, style = MaterialTheme.typography.bodyMedium)
+
+        Card(colors = CardDefaults.cardColors(containerColor = ExtPanel)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Атмосфера", color = ExtGold, style = MaterialTheme.typography.titleMedium)
+                QuietSound.values().forEach { sound ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selectedSound == sound,
+                            onClick = {
+                                selectedSound = sound
+                                if (active) {
+                                    try { QuietAudioEngine.start(sound, volume); soundError = "" }
+                                    catch (e: Exception) { soundError = "Ошибка звука: ${e.message ?: "неизвестно"}" }
+                                }
+                            }
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(sound.title, color = Color.White)
+                            Text(sound.description, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                Text("Громкость · ${(volume * 100).toInt()}%", color = ExtGold)
+                Slider(
+                    value = volume,
+                    onValueChange = { volume = it; QuietAudioEngine.setVolume(it) },
+                    valueRange = 0f..1f,
+                    enabled = true
+                )
+                Text("Это синтезированные звуковые текстуры, а не записи настоящего дождя или моря.",
+                    color = Color.Gray, style = MaterialTheme.typography.bodySmall)
             }
         }
-        Text("%02d:%02d".format(left / 60, left % 60), color = ExtGold, style = MaterialTheme.typography.displayMedium)
-        Button(onClick = {
-            if (running) running = false else { left = minutes * 60; running = true }
-        }, modifier = Modifier.fillMaxWidth()) { Text(if (running) "Завершить сеанс" else "Начать сеанс") }
+
+        Card(colors = CardDefaults.cardColors(containerColor = ExtPanel)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Сеанс отдыха", color = ExtGold, style = MaterialTheme.typography.titleMedium)
+                if (!active) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(5, 10, 20, 30, 60).forEach { m ->
+                            FilterChip(
+                                selected = minutes == m,
+                                onClick = { minutes = m },
+                                label = { Text("${m}м") }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "%02d:%02d".format(secondsLeft / 60, secondsLeft % 60),
+                    color = ExtGold,
+                    style = MaterialTheme.typography.displayMedium
+                )
+                Button(
+                    onClick = {
+                        if (active) {
+                            active = false
+                            QuietAudioEngine.stop()
+                        } else beginSession()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (active) "Завершить сеанс" else "Начать сеанс")
+                }
+                if (active) Text("Звуковой фон включён. По окончании таймера он остановится автоматически.",
+                    color = ExtCyan, style = MaterialTheme.typography.bodySmall)
+                if (soundError.isNotBlank()) Text(soundError, color = Color(0xFFFF8A80))
+            }
+        }
+
+        Card(colors = CardDefaults.cardColors(containerColor = ExtPanel)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Дыхательная практика", color = ExtGold, style = MaterialTheme.typography.titleMedium)
+                Text("Спокойный цикл: вдох 4 секунды, пауза 2 секунды, плавный выдох 6 секунд. Дышите без усилия и остановитесь, если почувствуете дискомфорт.",
+                    color = Color.LightGray)
+                Text(if (breathing) breathPhase.uppercase() else "ГОТОВЫ К ПРАКТИКЕ",
+                    color = ExtCyan, style = MaterialTheme.typography.headlineSmall)
+                Text(if (breathing) "${breathSeconds} сек." else "4 · 2 · 6",
+                    color = ExtGold, style = MaterialTheme.typography.titleLarge)
+                OutlinedButton(
+                    onClick = { breathing = !breathing },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (breathing) "Остановить дыхательную практику" else "Начать дыхательную практику") }
+            }
+        }
+        Text("Звуковой фон не использует микрофон, не записывает окружающую среду и работает без подключения к сети.",
+            color = Color.Gray, style = MaterialTheme.typography.bodySmall)
     }
 }
 
