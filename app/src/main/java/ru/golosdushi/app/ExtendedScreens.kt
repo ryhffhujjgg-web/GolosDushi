@@ -225,12 +225,76 @@ fun QuietRoomScreen() {
 @Composable
 fun RadioScreen() {
     val context = LocalContext.current
-    val supported = remember(context) { context.packageManager.systemAvailableFeatures?.any { it.name == "android.hardware.radio" || it.name == "android.hardware.radio.fm" } == true }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val candidates = remember {
+        listOf("com.transsion.fmradio", "com.funbase.xradio")
+    }
+    val radioPackage = remember(context) {
+        candidates.firstOrNull { pkg ->
+            try {
+                context.packageManager.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+    val radioLabel = when (radioPackage) {
+        "com.transsion.fmradio" -> "WOW FM (системное радио TECNO)"
+        "com.funbase.xradio" -> "WOW FM"
+        else -> null
+    }
+    var launchError by remember { mutableStateOf("") }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Text("Радиолаборатория", color = Color.White, style = MaterialTheme.typography.titleLarge)
-        Text(if (supported) "Android сообщает о системном признаке RADIO." else "Системный признак RADIO не обнаружен.", color = ExtGold)
-        Text("Этот признак не подтверждает доступность встроенного FM-тюнера. У Android нет универсального публичного API для сканирования FM на всех моделях телефонов.", color = Color.LightGray)
-        Text("Поэтому приложение не имитирует сканирование и не показывает вымышленные станции. Если производитель предоставляет FM-приложение, проверять приёмник следует через него.", color = Color.LightGray)
+        Card(colors = CardDefaults.cardColors(containerColor = ExtPanel)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("FM-приёмник телефона", color = ExtGold, style = MaterialTheme.typography.titleMedium)
+                if (radioPackage != null) {
+                    Text("Обнаружено приложение: $radioLabel", color = ExtCyan)
+                    Text(
+                        "Радиолаборатория использует установленное приложение производителя для управления настоящим FM-приёмником. Поиск станций и воспроизведение выполняются в нём.",
+                        color = Color.LightGray
+                    )
+                    Button(
+                        onClick = {
+                            try {
+                                val intent = context.packageManager.getLaunchIntentForPackage(radioPackage)
+                                if (intent != null) {
+                                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    context.startActivity(intent)
+                                    launchError = ""
+                                } else {
+                                    launchError = "Приложение найдено, но Android не предоставил команду запуска."
+                                }
+                            } catch (e: Exception) {
+                                launchError = "Не удалось открыть радио: ${e.message ?: "ошибка запуска"}"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Открыть $radioLabel") }
+                } else {
+                    Text("Приложение WOW FM не обнаружено среди известных системных пакетов.", color = ExtGold)
+                    Text(
+                        "Если радио открывается на телефоне, но здесь не определяется, возможно, производитель использует другое имя пакета. Не удаляйте и не переустанавливайте штатное радио.",
+                        color = Color.LightGray
+                    )
+                }
+                if (launchError.isNotBlank()) Text(launchError, color = Color(0xFFFF8A80))
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = ExtPanel)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Что доступно в этой версии", color = ExtGold, style = MaterialTheme.typography.titleMedium)
+                Text("• Обнаружение штатного FM-приложения TECNO.", color = Color.White)
+                Text("• Быстрый запуск настоящего радиоприёмника.", color = Color.White)
+                Text("• Использование аппаратного сканирования и списка станций внутри WOW FM.", color = Color.White)
+                Text("Прямое управление частотой и сканером из интерфейса «Голоса души» пока не подключено: для этого нужен поддерживаемый производителем интерфейс тюнера.", color = Color.LightGray)
+            }
+        }
     }
 }
 
