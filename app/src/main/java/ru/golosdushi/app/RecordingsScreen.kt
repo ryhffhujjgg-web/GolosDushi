@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.launch
 
 @Composable
 fun RecordingsScreen(recordingsDir: File) {
@@ -26,6 +27,10 @@ fun RecordingsScreen(recordingsDir: File) {
     var status by remember { mutableStateOf("Записи хранятся только на этом телефоне.") }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     val context = LocalContext.current
+    val dao = remember(context) { AppDatabase.get(context).dao() }
+    val recordings by dao.observeRecordings().collectAsState(initial = emptyList())
+    val people by dao.observePeople().collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
     var exportFile by remember { mutableStateOf<File?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/wav")
@@ -69,7 +74,9 @@ fun RecordingsScreen(recordingsDir: File) {
                     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10243B))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text(file.name, color = Color.White)
-                            Text(formatBytes(file.length()), color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            val metadata = recordings.firstOrNull { it.fileName == file.name }
+                            val personName = people.firstOrNull { it.id == metadata?.personId }?.name
+                            Text(formatBytes(file.length()) + (personName?.let { " · Профиль: " + it } ?: " · Без привязки"), color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = {
                                     if (playingPath == file.absolutePath) {
@@ -115,6 +122,7 @@ fun RecordingsScreen(recordingsDir: File) {
                                         playingPath = null
                                     }
                                     val deleted = file.delete()
+                                    if (deleted) scope.launch { dao.deleteRecordingByFileName(file.name) }
                                     files = loadRecordings(recordingsDir)
                                     status = if (deleted) "Файл удалён" else "Не удалось удалить файл"
                                 }) {
