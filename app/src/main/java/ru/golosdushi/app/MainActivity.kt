@@ -195,6 +195,10 @@ private fun RecorderScreen(
         androidx.core.content.ContextCompat.startForegroundService(context, intent)
     }
 
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
     Text("Формат: WAV · 48 кГц · моно · PCM 16 бит", color = Color.LightGray)
     Text("Запись продолжается через фоновую службу и отображается в системном уведомлении. Не закрывайте приложение принудительно во время записи.",
         color = Color.Gray, fontSize = 12.sp)
@@ -273,4 +277,5 @@ private fun RecorderScreen(
     Spacer(Modifier.height(14.dp))
     Text("После остановки запись появляется в архиве. Автоостановка берётся из настроек и выполняется фоновой службой.",
         color = Color.LightGray, fontSize = 13.sp)
+    }
 }
