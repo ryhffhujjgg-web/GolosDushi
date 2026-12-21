@@ -224,7 +224,8 @@ class VoiceLabService : Service() {
             var offset = 0
             while (offset < pcm.size) {
                 val length = minOf(8000, pcm.size - offset)
-                recognizer.acceptWaveForm(pcm, offset, length)
+                val chunk = pcm.copyOfRange(offset, offset + length)
+                recognizer.acceptWaveForm(chunk, chunk.size)
                 offset += length
             }
             resultJson = recognizer.finalResult
