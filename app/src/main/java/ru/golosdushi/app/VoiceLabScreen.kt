@@ -211,6 +211,15 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
                                 )
                             }
                             Text(fragment.text, color = Color.White)
+                            if (fragment.words.isNotEmpty()) {
+                                Text(
+                                    "Слова с отметками времени: " + fragment.words.joinToString(" · ") {
+                                        it.word + " (" + String.format(Locale.getDefault(), "%.1f", it.startSeconds) + " с)"
+                                    },
+                                    color = Color.LightGray,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                             Text(
                                 "Длительность: " + String.format(Locale.getDefault(), "%.1f", fragment.durationMs / 1000.0) + " с · " + fragment.fileName,
                                 color = Color.Gray, style = MaterialTheme.typography.bodySmall
