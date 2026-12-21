@@ -73,6 +73,9 @@ interface AppDao {
     @Query("DELETE FROM recordings WHERE id = :id")
     suspend fun deleteRecording(id: Long)
 
+    @Query("DELETE FROM recordings WHERE fileName = :fileName")
+    suspend fun deleteRecordingByFileName(fileName: String)
+
     @Query("SELECT * FROM recordings WHERE personId = :personId ORDER BY createdAt DESC")
     fun observePersonRecordings(personId: Long): Flow<List<RecordingEntity>>
 }
