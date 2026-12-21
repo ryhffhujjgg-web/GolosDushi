@@ -103,6 +103,7 @@ class VoiceLabService : Service() {
                 }
                 if (!running) {
                     stopResources()
+                    main.post { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
                     return@launch
                 }
                 model = Model(modelDir.absolutePath)
@@ -215,42 +216,35 @@ class VoiceLabService : Service() {
         val pcm = bytes.toByteArray()
         if (pcm.size < SAMPLE_RATE * 2 / 2) return
         val voskModel = model ?: return
+        var resultJson = "{}"
         val recognizer = Recognizer(voskModel, SAMPLE_RATE.toFloat())
-        val text = try {
+        try {
             var offset = 0
             while (offset < pcm.size) {
                 val length = minOf(8000, pcm.size - offset)
                 recognizer.acceptWaveForm(pcm, offset, length)
                 offset += length
             }
-            JSONObject(recognizer.finalResult).optString("text").trim()
+            resultJson = recognizer.finalResult
         } finally {
             recognizer.close()
         }
+        val parsedResult = JSONObject(resultJson)
+        val text = parsedResult.optString("text").trim()
         if (text.isBlank()) return
+        val resultWords = parsedResult.optJSONArray("result")
+        val confidence = if (resultWords == null || resultWords.length() == 0) 0.0 else {
+            var sum = 0.0
+            for (i in 0 until resultWords.length()) {
+                sum += resultWords.optJSONObject(i)?.optDouble("conf", 0.0) ?: 0.0
+            }
+            (sum / resultWords.length()).coerceIn(0.0, 1.0)
+        }
 
         val stamp = System.currentTimeMillis()
         val fileName = "Фрагмент_" + stamp + ".wav"
         val clip = File(VoiceLabStore.clipsDir(this), fileName)
         writeWav(clip, pcm)
-        val confidence = try {
-            val parsed = JSONObject(Recognizer(voskModel, SAMPLE_RATE.toFloat()).use { rec ->
-                var offset = 0
-                while (offset < pcm.size) {
-                    val length = minOf(8000, pcm.size - offset)
-                    rec.acceptWaveForm(pcm, offset, length)
-                    offset += length
-                }
-                rec.finalResult
-            })
-            val arr = parsed.optJSONArray("result")
-            if (arr == null || arr.length() == 0) 0.0 else {
-                var sum = 0.0
-                for (i in 0 until arr.length()) sum += arr.optJSONObject(i)?.optDouble("conf", 0.0) ?: 0.0
-                (sum / arr.length()).coerceIn(0.0, 1.0)
-            }
-        } catch (_: Exception) { 0.0 }
-
         val fragment = VoiceFragment(
             id = stamp.toString(),
             sessionId = sessionId,
