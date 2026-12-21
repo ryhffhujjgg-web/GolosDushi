@@ -1,6 +1,8 @@
 package ru.golosdushi.app
 
 import android.media.MediaPlayer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -22,6 +25,24 @@ fun RecordingsScreen(recordingsDir: File) {
     var playingPath by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("Записи хранятся только на этом телефоне.") }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    val context = LocalContext.current
+    var exportFile by remember { mutableStateOf<File?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/wav")
+    ) { uri ->
+        val source = exportFile
+        if (uri != null && source != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Не удалось открыть файл назначения")
+                status = "Экспортировано: " + source.name
+            } catch (e: Exception) {
+                status = "Ошибка экспорта: " + (e.message ?: "неизвестная ошибка")
+            }
+        }
+        exportFile = null
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -83,6 +104,10 @@ fun RecordingsScreen(recordingsDir: File) {
                                     Icon(if (playingPath == file.absolutePath) Icons.Default.Pause else Icons.Default.PlayArrow,
                                         contentDescription = "Воспроизвести или остановить", tint = Color(0xFF69D8E8))
                                 }
+                                TextButton(onClick = {
+                                    exportFile = file
+                                    exportLauncher.launch(file.name)
+                                }) { Text("Экспорт") }
                                 TextButton(onClick = {
                                     if (playingPath == file.absolutePath) {
                                         player?.release()
