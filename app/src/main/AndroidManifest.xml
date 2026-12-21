@@ -1,8 +1,4 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <queries>
-        <package android:name="com.transsion.fmradio" />
-        <package android:name="com.funbase.xradio" />
-    </queries>
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -22,6 +18,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".VoiceLabService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <service
             android:name=".AudioRecordingService"
             android:exported="false"
