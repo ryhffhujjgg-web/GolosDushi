@@ -66,7 +66,7 @@ private fun MainUi(
 ) {
     var page by remember { mutableStateOf("Главная") }
     Surface(Modifier.fillMaxSize(), color = Night) {
-        Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(20.dp)) {
             Text("ГОЛОС ДУШИ", color = Gold, fontSize = 13.sp, letterSpacing = 3.sp)
             Spacer(Modifier.height(7.dp))
             Text("Память. Звук. Исследование.", color = Color.White,
