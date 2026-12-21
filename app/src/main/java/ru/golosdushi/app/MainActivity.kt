@@ -112,6 +112,7 @@ private fun MainUi(
                 }
                 Spacer(Modifier.height(16.dp))
                 when (page) {
+                    "Голосовые записи" -> RecordingsScreen(recordingsDir)
                     "Звуковая лаборатория" -> RecorderScreen(
                         hasPermission, requestPermission, recordingsDir
                     )
