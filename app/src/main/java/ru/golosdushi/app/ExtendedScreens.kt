@@ -2,6 +2,7 @@ package ru.golosdushi.app
 
 import android.content.Context
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -130,34 +131,101 @@ private data class Metrics(val seconds: Double, val rms: Double, val peak: Int, 
 
 @Composable
 fun AnalysisScreen(dir: File) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var files by remember { mutableStateOf(dir.listFiles()?.filter { it.extension.equals("wav", true) }?.sortedByDescending { it.lastModified() } ?: emptyList()) }
     var metrics by remember { mutableStateOf<Metrics?>(null) }
-    var selected by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize()) {
-        Text("Анализ WAV", color = Color.White, style = MaterialTheme.typography.titleLarge)
-        Text("Расчёт по реальным PCM-данным, без распознавания источника звука.", color = Color.LightGray)
+    var transcript by remember { mutableStateOf("") }
+    var speechStatus by remember { mutableStateOf("Выберите WAV-запись и нажмите «Расшифровать речь».") }
+    var working by remember { mutableStateOf(false) }
+
+    fun savedTranscript(file: File): File =
+        File(File(context.filesDir, "transcriptions").apply { mkdirs() }, file.nameWithoutExtension + ".txt")
+
+    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+        Text("Анализ записей", color = Color.White, style = MaterialTheme.typography.titleLarge)
+        Text("Расшифровка выполняется на телефоне. После первой загрузки языковой модели интернет для распознавания не нужен.", color = Color.LightGray)
         OutlinedButton(onClick = { files = dir.listFiles()?.filter { it.extension.equals("wav", true) }?.sortedByDescending { it.lastModified() } ?: emptyList() }) { Text("Обновить список") }
-        LazyColumn(Modifier.weight(1f, fill = false)) {
-            items(files) { f ->
-                TextButton(onClick = {
-                    selected = f.name; error = ""
-                    try { metrics = measureWav(f) } catch (e: Exception) { metrics = null; error = e.message ?: "Ошибка чтения" }
-                }) { Text(f.name, color = ExtCyan) }
+        files.forEach { f ->
+            TextButton(onClick = {
+                selected = f
+                error = ""
+                try { metrics = measureWav(f) } catch (e: Exception) { metrics = null; error = e.message ?: "Ошибка чтения" }
+                val saved = savedTranscript(f)
+                transcript = if (saved.exists()) saved.readText(Charsets.UTF_8) else ""
+                speechStatus = if (transcript.isNotBlank()) "Найдена сохранённая расшифровка." else "Запись выбрана. Можно начать распознавание."
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text((if (selected == f) "✓ " else "") + f.name, color = ExtCyan)
             }
         }
-        if (error.isNotEmpty()) Text(error, color = ExtGold)
-        metrics?.let { m ->
-            Divider(color = ExtCyan)
-            Text("Файл: " + selected, color = ExtGold)
-            Text("Длительность: %.2f с".format(m.seconds), color = Color.White)
-            Text("Размер: " + m.size + " байт", color = Color.White)
-            Text("RMS: %.4f".format(m.rms), color = Color.White)
-            Text("Пик: " + m.peak + " / 32767", color = Color.White)
-            Text("Переходы через ноль: %.4f".format(m.crossings), color = Color.White)
-            Text("Доминирующая частота (оценка): %.1f Гц".format(m.dominant), color = Color.White)
-        }
         if (files.isEmpty()) Text("WAV-записей пока нет.", color = Color.LightGray)
+        if (error.isNotEmpty()) Text(error, color = ExtGold)
+        selected?.let { file ->
+            Divider(color = ExtCyan)
+            Text("Выбрана запись: " + file.name, color = ExtGold)
+            metrics?.let { m ->
+                Text("Длительность: %.2f с".format(m.seconds), color = Color.White)
+                Text("RMS: %.4f · Пик: %d / 32767".format(m.rms, m.peak), color = Color.White)
+                Text("Переходы через ноль: %.4f".format(m.crossings), color = Color.White)
+                Text("Оценка доминирующей частоты: %.1f Гц".format(m.dominant), color = Color.White)
+            }
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = {
+                if (!working) {
+                    working = true
+                    transcript = ""
+                    error = ""
+                    speechStatus = "Подготовка…"
+                    scope.launch {
+                        try {
+                            val result = SpeechTranscriber.transcribe(context, file) { message ->
+                                speechStatus = message
+                            }
+                            transcript = result
+                            if (result.isBlank()) {
+                                speechStatus = "Речь не распознана. Возможно, в записи нет разборчивой речи."
+                            } else {
+                                savedTranscript(file).writeText(result, Charsets.UTF_8)
+                                speechStatus = "Расшифровка готова и сохранена на телефоне."
+                            }
+                        } catch (e: Exception) {
+                            error = e.message ?: "Не удалось распознать запись."
+                            speechStatus = "Ошибка распознавания."
+                        } finally { working = false }
+                    }
+                }
+            }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
+                Text(if (working) "Идёт распознавание…" else if (transcript.isNotBlank()) "Распознать заново" else "Расшифровать речь")
+            }
+            if (working) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Text(speechStatus, color = ExtGold)
+            if (error.isNotBlank()) Text(error, color = Color(0xFFFF8A80))
+            if (transcript.isNotBlank()) {
+                Text("Распознанный текст", color = ExtGold, style = MaterialTheme.typography.titleMedium)
+                Surface(color = ExtPanel, shape = MaterialTheme.shapes.medium) {
+                    Text(transcript, color = Color.White, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(transcript))
+                        speechStatus = "Текст скопирован."
+                    }) { Text("Копировать") }
+                    OutlinedButton(onClick = {
+                        try {
+                            val out = savedTranscript(file)
+                            out.writeText(transcript, Charsets.UTF_8)
+                            speechStatus = "Текст сохранён: " + out.name
+                        } catch (e: Exception) {
+                            error = "Не удалось сохранить текст: " + (e.message ?: "ошибка")
+                        }
+                    }) { Text("Сохранить текст") }
+                }
+                Text("Распознавание может ошибаться на фоне шума, музыки, тихой или неразборчивой речи. Результат — автоматическая расшифровка, а не гарантированно дословная стенограмма.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
