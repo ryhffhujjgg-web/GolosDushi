@@ -6,15 +6,23 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.MediaPlayer
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import java.io.File
@@ -35,7 +43,10 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
     var status by remember { mutableStateOf("Готово к акустическому сканированию") }
     var fullArchive by remember { mutableStateOf(false) }
     var fragments by remember { mutableStateOf(VoiceLabStore.all(context)) }
-    var question by remember { mutableStateOf("") }
+    var question by rememberSaveable { mutableStateOf("") }
+    var latestTranscript by rememberSaveable { mutableStateOf(VoiceLabStore.all(context).firstOrNull()?.text.orEmpty()) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var answer by remember { mutableStateOf<VoiceAnswer?>(null) }
     var archiveSearch by remember { mutableStateOf("") }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
@@ -62,8 +73,12 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
                     "stopped", "error" -> {
                         preparing = false; scanning = false; paused = false; level = 0f
                         fragments = VoiceLabStore.all(context)
+                        latestTranscript = fragments.firstOrNull()?.text.orEmpty()
                     }
-                    "fragment" -> { fragments = VoiceLabStore.all(context) }
+                    "fragment" -> {
+                        fragments = VoiceLabStore.all(context)
+                        latestTranscript = intent.getStringExtra(VoiceLabService.EXTRA_MESSAGE).orEmpty().ifBlank { fragments.firstOrNull()?.text.orEmpty() }
+                    }
                 }
             }
         }
@@ -80,6 +95,7 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
     LaunchedEffect(scanning) {
         while (scanning) {
             fragments = VoiceLabStore.all(context)
+            if (latestTranscript.isBlank()) latestTranscript = fragments.firstOrNull()?.text.orEmpty()
             delay(2000)
         }
     }
@@ -96,7 +112,7 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Лаборатория голосов", color = Color.White, style = MaterialTheme.typography.titleLarge)
@@ -183,6 +199,16 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
             }
         }
 
+        if (latestTranscript.isNotBlank()) {
+            Card(colors = CardDefaults.cardColors(containerColor = VoicePanel)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Последняя расшифровка", color = VoiceGold, style = MaterialTheme.typography.titleMedium)
+                    Text(latestTranscript, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                    Text("Текст сохраняется в архиве фрагментов.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
         Card(colors = CardDefaults.cardColors(containerColor = VoicePanel)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Задать вопрос по услышанному", color = VoiceGold, style = MaterialTheme.typography.titleMedium)
@@ -191,10 +217,20 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
                     onValueChange = { question = it },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Например: какие слова повторялись чаще всего?") },
-                    minLines = 2
+                    minLines = 2,
+                    maxLines = 5,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    })
                 )
                 Button(
-                    onClick = { answer = VoiceLabAnswerEngine.answer(question, fragments) },
+                    onClick = {
+                        answer = VoiceLabAnswerEngine.answer(question, fragments)
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = question.isNotBlank()
                 ) { Text("Найти ответ") }
@@ -220,11 +256,8 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
         if (fragments.isEmpty()) {
             Text("Пока нет распознанных фрагментов. Запусти сканирование и дождись обнаружения разборчивой речи.", color = Color.LightGray)
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(visibleFragments, key = { it.id }) { fragment ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                visibleFragments.take(50).forEach { fragment ->
                     Card(colors = CardDefaults.cardColors(containerColor = VoicePanel)) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
