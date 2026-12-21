@@ -83,7 +83,7 @@ private fun MainUi(
                     "Тихая комната" to Icons.Default.NightsStay,
                     "Звуковая лаборатория" to Icons.Default.GraphicEq,
                     "Анализ записей" to Icons.Default.Analytics,
-                    "Радиолаборатория" to Icons.Default.Radio,
+                    "Лаборатория голосов" to Icons.Default.GraphicEq,
                     "Настройки" to Icons.Default.Settings
                 )
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -121,7 +121,7 @@ private fun MainUi(
                     "Звуковая лаборатория" -> RecorderScreen(
                         hasPermission, requestPermission, recordingsDir
                     )
-                    "Радиолаборатория" -> RadioScreen()
+                    "Лаборатория голосов" -> VoiceLabScreen(hasPermission, requestPermission)
                     else -> Text(
                         "Раздел предусмотрен проектом. Его функции будут добавляться поэтапно; фиктивные данные не показываются.",
                         color = Color.LightGray
