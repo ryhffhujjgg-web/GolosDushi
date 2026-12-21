@@ -81,7 +81,8 @@ private fun MainUi(
                     "Мои близкие" to Icons.Default.FavoriteBorder,
                     "Голосовые записи" to Icons.Default.LibraryMusic,
                     "Тихая комната" to Icons.Default.NightsStay,
-                    "Звуковая лаборатория" to Icons.Default.GraphicEq,\n                    "Анализ записей" to Icons.Default.Analytics,
+                    "Звуковая лаборатория" to Icons.Default.GraphicEq,
+                    "Анализ записей" to Icons.Default.Analytics,
                     "Радиолаборатория" to Icons.Default.Radio,
                     "Настройки" to Icons.Default.Settings
                 )
@@ -112,14 +113,15 @@ private fun MainUi(
                 }
                 Spacer(Modifier.height(16.dp))
                 when (page) {
-                    "Мои близкие" -> PeopleScreen()\n                    "Тихая комната" -> QuietRoomScreen()\n                    "Настройки" -> SettingsScreen()\n                    "Анализ записей" -> AnalysisScreen(recordingsDir)\n                    "Голосовые записи" -> RecordingsScreen(recordingsDir)
+                    "Мои близкие" -> PeopleScreen()
+                    "Тихая комната" -> QuietRoomScreen()
+                    "Настройки" -> SettingsScreen()
+                    "Анализ записей" -> AnalysisScreen(recordingsDir)
+                    "Голосовые записи" -> RecordingsScreen(recordingsDir)
                     "Звуковая лаборатория" -> RecorderScreen(
                         hasPermission, requestPermission, recordingsDir
                     )
-                    "Радиолаборатория" -> Text(
-                        "Радиопоиск будет доступен только при наличии аппаратного FM-тюнера и поддержки Android-производителя. Эта версия пока не сканирует радиочастоты.",
-                        color = Color.LightGray
-                    )
+                    "Радиолаборатория" -> RadioScreen()
                     else -> Text(
                         "Раздел предусмотрен проектом. Его функции будут добавляться поэтапно; фиктивные данные не показываются.",
                         color = Color.LightGray
