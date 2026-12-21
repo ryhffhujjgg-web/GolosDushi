@@ -1,7 +1,6 @@
 package ru.golosdushi.app
 
 import android.content.Context
-import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -90,7 +89,8 @@ fun QuietRoomScreen() {
 
 @Composable
 fun RadioScreen() {
-    val supported = remember { LocalContext.current.packageManager.hasSystemFeature(PackageManager.FEATURE_RADIO) }
+    val context = LocalContext.current
+    val supported = remember(context) { context.packageManager.systemAvailableFeatures?.any { it.name == "android.hardware.radio" || it.name == "android.hardware.radio.fm" } == true }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Радиолаборатория", color = Color.White, style = MaterialTheme.typography.titleLarge)
         Text(if (supported) "Android сообщает о системном признаке RADIO." else "Системный признак RADIO не обнаружен.", color = ExtGold)
@@ -101,7 +101,8 @@ fun RadioScreen() {
 
 @Composable
 fun SettingsScreen() {
-    val prefs = remember { LocalContext.current.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var stop by remember { mutableIntStateOf(prefs.getInt("stop_minutes", 0)) }
     var preserve by remember { mutableStateOf(prefs.getBoolean("preserve", true)) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
