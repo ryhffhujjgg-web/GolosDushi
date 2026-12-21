@@ -225,25 +225,49 @@ fun QuietRoomScreen() {
 @Composable
 fun RadioScreen() {
     val context = LocalContext.current
-    val candidates = remember {
-        listOf("com.transsion.fmradio", "com.funbase.xradio")
-    }
+    val candidates = remember { listOf("com.transsion.fmradio", "com.funbase.xradio") }
     val radioPackage = remember(context) {
         candidates.firstOrNull { pkg ->
             try {
                 context.packageManager.getPackageInfo(pkg, 0)
                 true
-            } catch (_: Exception) {
-                false
-            }
+            } catch (_: Exception) { false }
         }
     }
-    val radioLabel = when (radioPackage) {
-        "com.transsion.fmradio" -> "WOW FM (системное радио TECNO)"
-        "com.funbase.xradio" -> "WOW FM"
-        else -> null
-    }
+    val radioLabel = if (radioPackage == null) null else "WOW FM"
     var launchError by remember { mutableStateOf("") }
+
+    fun openRadio() {
+        val pkg = radioPackage ?: return
+        try {
+            val pm = context.packageManager
+            val launchIntent = pm.getLaunchIntentForPackage(pkg)
+                ?: pm.getLeanbackLaunchIntentForPackage(pkg)
+            if (launchIntent != null) {
+                launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launchIntent)
+                launchError = ""
+            } else {
+                launchError = "У WOW FM нет доступной Android-команды запуска. Откройте сведения о приложении и нажмите «Открыть», если такая кнопка есть."
+                val settingsIntent = android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:$pkg")
+                )
+                settingsIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(settingsIntent)
+            }
+        } catch (e: Exception) {
+            launchError = "Android запретил запуск WOW FM: ${e.message ?: "неизвестная ошибка"}"
+            try {
+                val settingsIntent = android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:$pkg")
+                )
+                settingsIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(settingsIntent)
+            } catch (_: Exception) { }
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -254,45 +278,27 @@ fun RadioScreen() {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("FM-приёмник телефона", color = ExtGold, style = MaterialTheme.typography.titleMedium)
                 if (radioPackage != null) {
-                    Text("Обнаружено приложение: $radioLabel", color = ExtCyan)
+                    Text("Обнаружено установленное приложение: $radioLabel", color = ExtCyan)
                     Text(
-                        "Радиолаборатория использует установленное приложение производителя для управления настоящим FM-приёмником. Поиск станций и воспроизведение выполняются в нём.",
+                        "Android не предоставил обычную команду запуска WOW FM. Кнопка попробует открыть радио напрямую, а если это невозможно — откроет страницу сведений о приложении.",
                         color = Color.LightGray
                     )
-                    Button(
-                        onClick = {
-                            try {
-                                val intent = context.packageManager.getLaunchIntentForPackage(radioPackage)
-                                if (intent != null) {
-                                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    context.startActivity(intent)
-                                    launchError = ""
-                                } else {
-                                    launchError = "Приложение найдено, но Android не предоставил команду запуска."
-                                }
-                            } catch (e: Exception) {
-                                launchError = "Не удалось открыть радио: ${e.message ?: "ошибка запуска"}"
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Открыть $radioLabel") }
+                    Button(onClick = { openRadio() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Открыть WOW FM")
+                    }
+                    Text("Если откроются сведения о приложении, нажмите там «Открыть». Если такой кнопки нет, значит прошивка скрывает запуск этого компонента.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 } else {
-                    Text("Приложение WOW FM не обнаружено среди известных системных пакетов.", color = ExtGold)
-                    Text(
-                        "Если радио открывается на телефоне, но здесь не определяется, возможно, производитель использует другое имя пакета. Не удаляйте и не переустанавливайте штатное радио.",
-                        color = Color.LightGray
-                    )
+                    Text("Штатное приложение WOW FM не обнаружено по известным идентификаторам пакета.", color = ExtGold)
                 }
                 if (launchError.isNotBlank()) Text(launchError, color = Color(0xFFFF8A80))
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = ExtPanel)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Что доступно в этой версии", color = ExtGold, style = MaterialTheme.typography.titleMedium)
-                Text("• Обнаружение штатного FM-приложения TECNO.", color = Color.White)
-                Text("• Быстрый запуск настоящего радиоприёмника.", color = Color.White)
-                Text("• Использование аппаратного сканирования и списка станций внутри WOW FM.", color = Color.White)
-                Text("Прямое управление частотой и сканером из интерфейса «Голоса души» пока не подключено: для этого нужен поддерживаемый производителем интерфейс тюнера.", color = Color.LightGray)
+                Text("Возможности и ограничения", color = ExtGold, style = MaterialTheme.typography.titleMedium)
+                Text("• Приём и сканирование FM выполняются штатным радиоприложением телефона.", color = Color.White)
+                Text("• «Голос души» пока не получает аудиопоток напрямую от FM-тюнера.", color = Color.White)
+                Text("• Для распознавания речи и поиска фраз потребуется отдельная проверка доступа к аудиовыходу тюнера.", color = Color.LightGray)
             }
         }
     }
