@@ -109,9 +109,17 @@ class AudioRecorder(
     fun stop(): File? {
         if (!running.getAndSet(false)) return wavFile?.takeIf { it.exists() }
         paused = false
-        worker?.join(3000)
+        val activeRecorder = audioRecord
+        try { activeRecorder?.stop() } catch (_: Exception) {}
+        val captureThread = worker
+        captureThread?.join(5000)
+        if (captureThread?.isAlive == true) {
+            captureThread.interrupt()
+            captureThread.join(1000)
+        }
+        check(captureThread?.isAlive != true) { "Не удалось безопасно завершить поток записи" }
         worker = null
-        audioRecord?.release()
+        activeRecorder?.release()
         audioRecord = null
 
         val raw = rawFile
