@@ -7,6 +7,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+data class VoiceWord(val word: String, val startSeconds: Double, val endSeconds: Double, val confidence: Double)
+
 data class VoiceFragment(
     val id: String,
     val sessionId: String,
@@ -14,7 +16,8 @@ data class VoiceFragment(
     val durationMs: Long,
     val text: String,
     val fileName: String,
-    val confidence: Double
+    val confidence: Double,
+    val words: List<VoiceWord> = emptyList()
 )
 
 object VoiceLabStore {
@@ -32,6 +35,12 @@ object VoiceLabStore {
             .put("text", fragment.text)
             .put("fileName", fragment.fileName)
             .put("confidence", fragment.confidence)
+            .put("words", org.json.JSONArray().apply {
+                fragment.words.forEach { word ->
+                    put(JSONObject().put("word", word.word).put("start", word.startSeconds)
+                        .put("end", word.endSeconds).put("conf", word.confidence))
+                }
+            })
         index(context).appendText(json.toString() + "\n", Charsets.UTF_8)
     }
 
@@ -48,7 +57,14 @@ object VoiceLabStore {
                     durationMs = j.optLong("durationMs"),
                     text = j.optString("text"),
                     fileName = j.optString("fileName"),
-                    confidence = j.optDouble("confidence", 0.0)
+                    confidence = j.optDouble("confidence", 0.0),
+                    words = (j.optJSONArray("words")?.let { array ->
+                        (0 until array.length()).mapNotNull { index ->
+                            array.optJSONObject(index)?.let { w ->
+                                VoiceWord(w.optString("word"), w.optDouble("start"), w.optDouble("end"), w.optDouble("conf"))
+                            }
+                        }
+                    } ?: emptyList())
                 )
             } catch (_: Exception) { null }
         }.sortedByDescending { it.timestamp }
