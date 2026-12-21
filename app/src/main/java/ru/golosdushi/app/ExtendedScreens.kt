@@ -236,6 +236,30 @@ fun RadioScreen() {
     }
     val radioLabel = if (radioPackage == null) null else "WOW FM"
     var launchError by remember { mutableStateOf("") }
+    var componentDiagnostics by remember { mutableStateOf("") }
+
+    fun inspectRadioComponents() {
+        val pkg = radioPackage ?: return
+        componentDiagnostics = try {
+            val info = context.packageManager.getPackageInfo(
+                pkg,
+                android.content.pm.PackageManager.GET_ACTIVITIES
+            )
+            val activities = info.activities.orEmpty()
+            if (activities.isEmpty()) {
+                "В пакете $pkg Android не обнаружил объявленных экранов (Activity)."
+            } else {
+                "Пакет: $pkg\\nВерсия: ${info.versionName ?: "неизвестна"}\\n" +
+                    activities.joinToString("\\n") { activity ->
+                        "${activity.name} — " +
+                            (if (activity.exported) "доступна внешним приложениям" else "закрыта для внешних приложений") +
+                            (if (activity.enabled) "" else ", отключена")
+                    }
+            }
+        } catch (e: Exception) {
+            "Не удалось прочитать компоненты WOW FM: ${e.message ?: "ошибка Android"}"
+        }
+    }
 
     fun openRadio() {
         val pkg = radioPackage ?: return
@@ -286,7 +310,13 @@ fun RadioScreen() {
                     Button(onClick = { openRadio() }, modifier = Modifier.fillMaxWidth()) {
                         Text("Открыть WOW FM")
                     }
-                    Text("Если откроются сведения о приложении, нажмите там «Открыть». Если такой кнопки нет, значит прошивка скрывает запуск этого компонента.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { inspectRadioComponents() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Проверить компоненты WOW FM")
+                    }
+                    if (componentDiagnostics.isNotBlank()) {
+                        Text(componentDiagnostics, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Диагностика покажет, есть ли у WOW FM экран, который разрешено открывать другим приложениям.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 } else {
                     Text("Штатное приложение WOW FM не обнаружено по известным идентификаторам пакета.", color = ExtGold)
                 }
