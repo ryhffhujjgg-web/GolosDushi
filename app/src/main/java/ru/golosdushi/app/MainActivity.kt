@@ -145,6 +145,10 @@ private fun RecorderScreen(
     var status by remember { mutableStateOf("Исследование ещё не начато") }
     var savedPath by remember { mutableStateOf<String?>(null) }
     var level by remember { mutableFloatStateOf(0f) }
+    val dao = remember(context) { AppDatabase.get(context).dao() }
+    val people by dao.observePeople().collectAsState(initial = emptyList())
+    var selectedPersonId by remember { mutableStateOf<Long?>(null) }
+    var personMenu by remember { mutableStateOf(false) }
 
     DisposableEffect(context) {
         val receiver = object : android.content.BroadcastReceiver() {
@@ -202,6 +206,22 @@ private fun RecorderScreen(
         color = Cyan, trackColor = Panel)
     Text("Уровень входящего сигнала", color = Color.Gray, fontSize = 12.sp)
     Spacer(Modifier.height(18.dp))
+    Box {
+        OutlinedButton(onClick = { personMenu = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Профиль: " + (people.firstOrNull { it.id == selectedPersonId }?.name ?: "Без привязки"))
+        }
+        DropdownMenu(expanded = personMenu, onDismissRequest = { personMenu = false }) {
+            DropdownMenuItem(text = { Text("Без привязки") }, onClick = {
+                selectedPersonId = null; personMenu = false
+            })
+            people.forEach { person ->
+                DropdownMenuItem(text = { Text(person.name) }, onClick = {
+                    selectedPersonId = person.id; personMenu = false
+                })
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
 
     if (!hasPermission) {
         Button(onClick = requestPermission, modifier = Modifier.fillMaxWidth()) {
@@ -217,6 +237,7 @@ private fun RecorderScreen(
                         val intent = android.content.Intent(context, AudioRecordingService::class.java)
                             .setAction(AudioRecordingService.ACTION_START)
                             .putExtra(AudioRecordingService.EXTRA_AUTO_STOP_MINUTES, autoStop)
+                            .putExtra(AudioRecordingService.EXTRA_PERSON_ID, selectedPersonId ?: -1L)
                         androidx.core.content.ContextCompat.startForegroundService(context, intent)
                         recording = true; paused = false; elapsed = 0L; savedPath = null
                         status = "Запускается фоновая запись…"
