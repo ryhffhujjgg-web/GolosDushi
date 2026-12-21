@@ -107,21 +107,22 @@ fun SettingsScreen() {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var stop by remember { mutableIntStateOf(prefs.getInt("stop_minutes", 0)) }
-    var preserve by remember { mutableStateOf(prefs.getBoolean("preserve", true)) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Настройки", color = Color.White, style = MaterialTheme.typography.titleLarge)
-        Text("Автоостановка записи", color = ExtGold)
+        Text("Автоостановка фоновой записи", color = ExtGold)
         listOf(0, 5, 10, 30, 60).forEach { m ->
             Row {
-                RadioButton(selected = stop == m, onClick = { stop = m; prefs.edit().putInt("stop_minutes", m).apply() })
+                RadioButton(selected = stop == m, onClick = {
+                    stop = m
+                    prefs.edit().putInt("stop_minutes", m).apply()
+                })
                 Text(if (m == 0) "Выключена" else m.toString() + " минут", color = Color.White)
             }
         }
-        Row {
-            Checkbox(checked = preserve, onCheckedChange = { preserve = it; prefs.edit().putBoolean("preserve", it).apply() })
-            Text("Сохранять оригинальные записи без изменений", color = Color.White)
-        }
-        Text("Настройки хранятся локально. Текущий рекордер записывает WAV PCM 16 бит, моно, 48 кГц. Автоостановка и фоновая запись пока не подключены к механизму записи.", color = Color.Gray)
+        Divider(color = ExtCyan)
+        Text("Защита оригиналов", color = ExtGold)
+        Text("Оригинальные WAV всегда сохраняются без изменений. Это обязательное правило хранения: анализ не перезаписывает исходную запись.", color = Color.White)
+        Text("Записи и профили хранятся локально на телефоне. Для сохранения файлов вне приложения используйте экспорт в архиве.", color = Color.LightGray)
     }
 }
 
