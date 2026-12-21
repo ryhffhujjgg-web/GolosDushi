@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import java.io.File
+import java.util.Locale
 
 private val VoiceGold = Color(0xFFE7C77A)
 private val VoiceCyan = Color(0xFF69D8E8)
