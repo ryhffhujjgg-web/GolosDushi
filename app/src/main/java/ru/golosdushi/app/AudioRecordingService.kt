@@ -36,7 +36,7 @@ class AudioRecordingService : Service() {
     private var recorder: AudioRecorder? = null
     private var autoStopAt = 0L
     private var personId: Long? = null
-    private var stopped = false
+    @Volatile private var stopped = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
