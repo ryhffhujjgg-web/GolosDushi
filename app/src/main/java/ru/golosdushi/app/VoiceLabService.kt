@@ -147,6 +147,8 @@ class VoiceLabService : Service() {
         val segment = ArrayList<ByteArray>()
         var speechFrames = 0
         var silenceFrames = 0
+        var segmentRecognizer: Recognizer? = null
+        var lastPartialAt = 0L
         var lastLevelBroadcast = 0L
         val buffer = ByteArray(FRAME_BYTES)
         val threshold = 0.012
@@ -169,16 +171,31 @@ class VoiceLabService : Service() {
                     }
                     if (segment.isEmpty()) {
                         if (rms >= threshold) {
-                            while (preRoll.isNotEmpty()) segment.add(preRoll.removeFirst())
+                            segmentRecognizer = Recognizer(model ?: error("Модель распознавания не загружена"), SAMPLE_RATE.toFloat()).apply { setWords(true) }
+                            while (preRoll.isNotEmpty()) {
+                                val prior = preRoll.removeFirst()
+                                segment.add(prior)
+                                segmentRecognizer?.acceptWaveForm(prior, prior.size)
+                            }
                             segment.add(frame)
+                            segmentRecognizer?.acceptWaveForm(frame, frame.size)
                             speechFrames = 1
                             silenceFrames = 0
+                            lastPartialAt = now
                         } else {
                             preRoll.addLast(frame)
                             while (preRoll.size > 3) preRoll.removeFirst()
                         }
                     } else {
                         segment.add(frame)
+                        segmentRecognizer?.acceptWaveForm(frame, frame.size)
+                        if (now - lastPartialAt >= 700) {
+                            val partial = try {
+                                JSONObject(segmentRecognizer?.partialResult ?: "{}").optString("partial").trim()
+                            } catch (_: Exception) { "" }
+                            if (partial.isNotBlank()) publish("partial", partial)
+                            lastPartialAt = now
+                        }
                         if (rms >= threshold) {
                             speechFrames++
                             silenceFrames = 0
@@ -186,7 +203,8 @@ class VoiceLabService : Service() {
                             silenceFrames++
                         }
                         if (silenceFrames >= 8 || segment.size >= 200) {
-                            processSegment(segment, speechFrames)
+                            processSegment(segment, speechFrames, segmentRecognizer)
+                            segmentRecognizer = null
                             segment.clear()
                             preRoll.clear()
                             speechFrames = 0
@@ -195,7 +213,8 @@ class VoiceLabService : Service() {
                     }
                 }
             }
-            if (segment.isNotEmpty()) processSegment(segment, speechFrames)
+            if (segment.isNotEmpty()) processSegment(segment, speechFrames, segmentRecognizer)
+            else try { segmentRecognizer?.close() } catch (_: Exception) {}
         } finally {
             try { audio.stop() } catch (_: Exception) {}
             audio.release()
@@ -209,28 +228,21 @@ class VoiceLabService : Service() {
         }
     }
 
-    private fun processSegment(frames: List<ByteArray>, activeFrames: Int) {
-        if (!running && frames.isEmpty()) return
-        if (activeFrames < 3) return
+    private fun processSegment(frames: List<ByteArray>, activeFrames: Int, recognizer: Recognizer?) {
+        if (activeFrames < 3) {
+            try { recognizer?.close() } catch (_: Exception) {}
+            return
+        }
         val bytes = ByteArrayOutputStream()
         frames.forEach { bytes.write(it) }
         val pcm = bytes.toByteArray()
         if (pcm.size < SAMPLE_RATE * 2 / 2) return
-        val voskModel = model ?: return
+        val activeRecognizer = recognizer ?: return
         var resultJson = "{}"
-        val recognizer = Recognizer(voskModel, SAMPLE_RATE.toFloat())
-        recognizer.setWords(true)
         try {
-            var offset = 0
-            while (offset < pcm.size) {
-                val length = minOf(8000, pcm.size - offset)
-                val chunk = pcm.copyOfRange(offset, offset + length)
-                recognizer.acceptWaveForm(chunk, chunk.size)
-                offset += length
-            }
-            resultJson = recognizer.finalResult
+            resultJson = activeRecognizer.finalResult
         } finally {
-            recognizer.close()
+            activeRecognizer.close()
         }
         val parsedResult = JSONObject(resultJson)
         val text = parsedResult.optString("text").trim()
