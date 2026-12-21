@@ -81,7 +81,7 @@ private fun MainUi(
                     "Мои близкие" to Icons.Default.FavoriteBorder,
                     "Голосовые записи" to Icons.Default.LibraryMusic,
                     "Тихая комната" to Icons.Default.NightsStay,
-                    "Звуковая лаборатория" to Icons.Default.GraphicEq,
+                    "Звуковая лаборатория" to Icons.Default.GraphicEq,\n                    "Анализ записей" to Icons.Default.Analytics,
                     "Радиолаборатория" to Icons.Default.Radio,
                     "Настройки" to Icons.Default.Settings
                 )
@@ -112,7 +112,7 @@ private fun MainUi(
                 }
                 Spacer(Modifier.height(16.dp))
                 when (page) {
-                    "Голосовые записи" -> RecordingsScreen(recordingsDir)
+                    "Мои близкие" -> PeopleScreen()\n                    "Тихая комната" -> QuietRoomScreen()\n                    "Настройки" -> SettingsScreen()\n                    "Анализ записей" -> AnalysisScreen(recordingsDir)\n                    "Голосовые записи" -> RecordingsScreen(recordingsDir)
                     "Звуковая лаборатория" -> RecorderScreen(
                         hasPermission, requestPermission, recordingsDir
                     )
@@ -231,7 +231,7 @@ private fun RecorderScreen(
     }
     Spacer(Modifier.height(14.dp))
     Text(
-        "В этой версии выполняется настоящая запись и сохранение WAV. Автоматический поиск звуков, спектрограмма, распознавание и отчёты пока не реализованы. Приложение не будет показывать выдуманные находки.",
+        "Для расчёта параметров сохранённого WAV откройте раздел «Анализ записей». Там вычисляются длительность, RMS, пик, переходы через ноль и оценка доминирующей частоты по реальным PCM-данным.",
         color = Color.LightGray, fontSize = 13.sp
     )
 }
