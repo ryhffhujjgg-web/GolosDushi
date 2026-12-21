@@ -139,8 +139,10 @@ fun RecordingsScreen(recordingsDir: File) {
 }
 
 private fun loadRecordings(dir: File): List<File> =
-    dir.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) }
-        ?.sortedByDescending { it.lastModified() } ?: emptyList()
+    if (!dir.exists()) emptyList() else dir.walkTopDown()
+        .filter { it.isFile && it.extension.equals("wav", true) }
+        .sortedByDescending { it.lastModified() }
+        .toList()
 
 private fun formatBytes(bytes: Long): String = when {
     bytes < 1024 -> "$bytes Б"
