@@ -6,7 +6,7 @@ import android.media.MediaRecorder
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.io.RandomAccessFile
+import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -123,12 +123,11 @@ class AudioRecorder(
     }
 
     private fun writeWav(raw: File, wav: File, dataSize: Long) {
-        RandomAccessFile(wav, "rw").use { out ->
-            out.setLength(0)
-            out.writeBytes("RIFF")
+        BufferedOutputStream(FileOutputStream(wav)).use { out ->
+            out.write("RIFF".toByteArray(Charsets.US_ASCII))
             writeIntLE(out, (36L + dataSize).toInt())
-            out.writeBytes("WAVE")
-            out.writeBytes("fmt ")
+            out.write("WAVE".toByteArray(Charsets.US_ASCII))
+            out.write("fmt ".toByteArray(Charsets.US_ASCII))
             writeIntLE(out, 16)
             writeShortLE(out, 1)
             writeShortLE(out, CHANNELS)
@@ -136,20 +135,20 @@ class AudioRecorder(
             writeIntLE(out, SAMPLE_RATE * CHANNELS * BITS_PER_SAMPLE / 8)
             writeShortLE(out, CHANNELS * BITS_PER_SAMPLE / 8)
             writeShortLE(out, BITS_PER_SAMPLE)
-            out.writeBytes("data")
+            out.write("data".toByteArray(Charsets.US_ASCII))
             writeIntLE(out, dataSize.toInt())
             raw.inputStream().use { input -> input.copyTo(out) }
         }
     }
 
-    private fun writeIntLE(out: RandomAccessFile, value: Int) {
+    private fun writeIntLE(out: OutputStream, value: Int) {
         out.write(value and 0xff)
         out.write((value shr 8) and 0xff)
         out.write((value shr 16) and 0xff)
         out.write((value shr 24) and 0xff)
     }
 
-    private fun writeShortLE(out: RandomAccessFile, value: Int) {
+    private fun writeShortLE(out: OutputStream, value: Int) {
         out.write(value and 0xff)
         out.write((value shr 8) and 0xff)
     }
