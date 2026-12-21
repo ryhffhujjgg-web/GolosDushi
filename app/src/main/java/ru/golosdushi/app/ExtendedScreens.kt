@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.*
 
@@ -21,44 +22,46 @@ private val ExtPanel = Color(0xFF10243B)
 @Composable
 fun PeopleScreen() {
     val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("people", Context.MODE_PRIVATE) }
-    var names by remember { mutableStateOf(prefs.getStringSet("names", emptySet())!!.toList().sorted()) }
+    val dao = remember(ctx) { AppDatabase.get(ctx).dao() }
+    val people by dao.observePeople().collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    var deleteName by remember { mutableStateOf<String?>(null) }
+    var deleteId by remember { mutableStateOf<Long?>(null) }
     Column(Modifier.fillMaxSize()) {
         Text("Профили близких", color = Color.White, style = MaterialTheme.typography.titleLarge)
-        Text("Данные сохраняются только на этом телефоне.", color = Color.LightGray)
+        Text("Профили и привязанные к ним записи хранятся локально в базе данных телефона.", color = Color.LightGray)
         OutlinedTextField(name, { name = it }, label = { Text("Имя") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(note, { note = it }, label = { Text("Заметка") }, modifier = Modifier.fillMaxWidth())
         Button(onClick = {
             val n = name.trim()
             if (n.isNotEmpty()) {
-                names = (names + n).distinct().sorted()
-                prefs.edit().putStringSet("names", names.toSet()).putString("note_" + n, note.trim()).apply()
+                scope.launch { dao.insertPerson(PersonEntity(name = n, note = note.trim())) }
                 name = ""; note = ""
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить профиль") }
+        }, modifier = Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text("Сохранить профиль") }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(names) { n ->
+            items(people, key = { it.id }) { person ->
                 Card(colors = CardDefaults.cardColors(containerColor = ExtPanel)) {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        Text(n, color = ExtGold)
-                        Text(prefs.getString("note_" + n, "").orEmpty().ifBlank { "Без заметки" }, color = Color.LightGray)
-                        TextButton(onClick = { deleteName = n }) { Text("Удалить") }
+                        Text(person.name, color = ExtGold)
+                        Text(person.note.ifBlank { "Без заметки" }, color = Color.LightGray)
+                        TextButton(onClick = { deleteId = person.id }) { Text("Удалить профиль") }
                     }
                 }
             }
         }
-        deleteName?.let { target ->
-            AlertDialog(onDismissRequest = { deleteName = null }, title = { Text("Удалить профиль?") },
-                text = { Text("Аудиозаписи не будут удалены.") },
-                confirmButton = { TextButton(onClick = {
-                    names = names.filterNot { it == target }
-                    prefs.edit().putStringSet("names", names.toSet()).remove("note_" + target).apply()
-                    deleteName = null
-                }) { Text("Удалить") } },
-                dismissButton = { TextButton(onClick = { deleteName = null }) { Text("Отмена") } })
+        deleteId?.let { target ->
+            AlertDialog(onDismissRequest = { deleteId = null },
+                title = { Text("Удалить профиль?") },
+                text = { Text("Связанные аудиозаписи сохранятся, но связь с профилем будет снята.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        scope.launch { dao.deletePerson(target) }
+                        deleteId = null
+                    }) { Text("Удалить") }
+                },
+                dismissButton = { TextButton(onClick = { deleteId = null }) { Text("Отмена") } })
         }
     }
 }
