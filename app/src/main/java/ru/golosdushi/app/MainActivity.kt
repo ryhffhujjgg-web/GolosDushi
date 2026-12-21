@@ -32,8 +32,8 @@ private val Gold = Color(0xFFE7C77A)
 class MainActivity : ComponentActivity() {
     private var permissionGranted by mutableStateOf(false)
     private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted -> permissionGranted = granted }
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results -> permissionGranted = results[Manifest.permission.RECORD_AUDIO] == true }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
                 MainUi(
                     hasPermission = permissionGranted,
                     requestPermission = {
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
                     },
                     recordingsDir = File(getExternalFilesDir(null), "Recordings")
                 )
