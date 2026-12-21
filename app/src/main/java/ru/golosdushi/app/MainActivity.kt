@@ -138,13 +138,44 @@ private fun RecorderScreen(
     requestPermission: () -> Unit,
     recordingsDir: File
 ) {
-    var recorder by remember { mutableStateOf<AudioRecorder?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     var recording by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
     var elapsed by remember { mutableLongStateOf(0L) }
     var status by remember { mutableStateOf("Исследование ещё не начато") }
     var savedPath by remember { mutableStateOf<String?>(null) }
     var level by remember { mutableFloatStateOf(0f) }
+
+    DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                if (intent?.action != AudioRecordingService.EVENT) return
+                when (intent.getStringExtra(AudioRecordingService.EXTRA_STATE)) {
+                    "recording" -> {
+                        recording = true
+                        paused = false
+                        level = intent.getFloatExtra(AudioRecordingService.EXTRA_LEVEL, level)
+                    }
+                    "paused" -> { recording = true; paused = true }
+                    "saved" -> {
+                        recording = false; paused = false; level = 0f
+                        savedPath = intent.getStringExtra(AudioRecordingService.EXTRA_FILE)
+                        status = intent.getStringExtra(AudioRecordingService.EXTRA_MESSAGE) ?: "Запись сохранена"
+                    }
+                    "stopped" -> { recording = false; paused = false; level = 0f; status = intent.getStringExtra(AudioRecordingService.EXTRA_MESSAGE) ?: "Остановлено" }
+                    "error" -> { recording = false; paused = false; status = intent.getStringExtra(AudioRecordingService.EXTRA_MESSAGE) ?: "Ошибка записи" }
+                }
+                if (intent.hasExtra(AudioRecordingService.EXTRA_MESSAGE)) {
+                    status = intent.getStringExtra(AudioRecordingService.EXTRA_MESSAGE) ?: status
+                }
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context, receiver, android.content.IntentFilter(AudioRecordingService.EVENT),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { context.unregisterReceiver(receiver) }
+    }
 
     LaunchedEffect(recording, paused) {
         while (recording && !paused) {
@@ -153,23 +184,13 @@ private fun RecorderScreen(
         }
     }
 
-    fun startRecording() {
-        try {
-            val r = AudioRecorder(recordingsDir) { level = it }
-            val file = r.start()
-            recorder = r
-            recording = true
-            paused = false
-            elapsed = 0L
-            savedPath = null
-            status = "Идёт реальная запись с микрофона"
-        } catch (e: Exception) {
-            status = "Не удалось начать запись: ${e.message ?: "ошибка микрофона"}"
-        }
+    fun sendServiceAction(action: String) {
+        val intent = android.content.Intent(context, AudioRecordingService::class.java).setAction(action)
+        androidx.core.content.ContextCompat.startForegroundService(context, intent)
     }
 
     Text("Формат: WAV · 48 кГц · моно · PCM 16 бит", color = Color.LightGray)
-    Text("Разрядность 16 бит используется в этой первой версии. Более высокая разрядность будет добавлена только при реальной поддержке устройства.",
+    Text("Запись продолжается через фоновую службу и отображается в системном уведомлении. Не закрывайте приложение принудительно во время записи.",
         color = Color.Gray, fontSize = 12.sp)
     Spacer(Modifier.height(16.dp))
     Text(
@@ -179,7 +200,7 @@ private fun RecorderScreen(
     Spacer(Modifier.height(10.dp))
     LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth(),
         color = Cyan, trackColor = Panel)
-    Text("Уровень входящего сигнала (не анализ речи)", color = Color.Gray, fontSize = 12.sp)
+    Text("Уровень входящего сигнала", color = Color.Gray, fontSize = 12.sp)
     Spacer(Modifier.height(18.dp))
 
     if (!hasPermission) {
@@ -189,36 +210,32 @@ private fun RecorderScreen(
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = { if (!recording) startRecording() },
+                onClick = {
+                    try {
+                        val prefs = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+                        val autoStop = prefs.getInt("stop_minutes", 0)
+                        val intent = android.content.Intent(context, AudioRecordingService::class.java)
+                            .setAction(AudioRecordingService.ACTION_START)
+                            .putExtra(AudioRecordingService.EXTRA_AUTO_STOP_MINUTES, autoStop)
+                        androidx.core.content.ContextCompat.startForegroundService(context, intent)
+                        recording = true; paused = false; elapsed = 0L; savedPath = null
+                        status = "Запускается фоновая запись…"
+                    } catch (e: Exception) {
+                        status = "Не удалось запустить службу: ${e.message ?: "ошибка"}"
+                    }
+                },
                 enabled = !recording,
                 modifier = Modifier.weight(1f)
             ) { Text("Начать") }
             Button(
-                onClick = {
-                    if (recording && !paused) {
-                        recorder?.pause()
-                        paused = true
-                        status = "Запись приостановлена"
-                    } else if (recording && paused) {
-                        recorder?.resume()
-                        paused = false
-                        status = "Запись продолжена"
-                    }
-                },
+                onClick = { sendServiceAction(if (paused) AudioRecordingService.ACTION_RESUME else AudioRecordingService.ACTION_PAUSE) },
                 enabled = recording,
                 modifier = Modifier.weight(1f)
             ) { Text(if (paused) "Продолжить" else "Пауза") }
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
-            onClick = {
-                val file = recorder?.stop()
-                recording = false
-                paused = false
-                recorder = null
-                savedPath = file?.absolutePath
-                status = if (file != null) "Запись сохранена" else "Запись не была сохранена"
-            },
+            onClick = { sendServiceAction(AudioRecordingService.ACTION_STOP) },
             enabled = recording,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Завершить исследование") }
@@ -228,12 +245,9 @@ private fun RecorderScreen(
     savedPath?.let {
         Spacer(Modifier.height(8.dp))
         Text("Файл: ${File(it).name}", color = Cyan, fontSize = 12.sp)
-        Text("Сохранён во внутренней папке приложения: Recordings",
-            color = Color.Gray, fontSize = 12.sp)
+        Text("Сохранён в архиве и зарегистрирован в локальной базе данных.", color = Color.Gray, fontSize = 12.sp)
     }
     Spacer(Modifier.height(14.dp))
-    Text(
-        "Для расчёта параметров сохранённого WAV откройте раздел «Анализ записей». Там вычисляются длительность, RMS, пик, переходы через ноль и оценка доминирующей частоты по реальным PCM-данным.",
-        color = Color.LightGray, fontSize = 13.sp
-    )
+    Text("После остановки запись появляется в архиве. Автоостановка берётся из настроек и выполняется фоновой службой.",
+        color = Color.LightGray, fontSize = 13.sp)
 }
