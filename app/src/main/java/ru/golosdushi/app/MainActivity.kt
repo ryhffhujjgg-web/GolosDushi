@@ -86,7 +86,7 @@ private fun MainUi(
                     "Лаборатория голосов" to Icons.Default.GraphicEq,
                     "Настройки" to Icons.Default.Settings
                 )
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     items(items.size) { index ->
                         val (label, icon) = items[index]
                         Card(
@@ -111,21 +111,23 @@ private fun MainUi(
                     }
                     Text(page, color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
-                Spacer(Modifier.height(16.dp))
-                when (page) {
-                    "Мои близкие" -> PeopleScreen()
-                    "Тихая комната" -> QuietRoomScreen()
-                    "Настройки" -> SettingsScreen()
-                    "Анализ записей" -> AnalysisScreen(recordingsDir)
-                    "Голосовые записи" -> RecordingsScreen(recordingsDir)
-                    "Звуковая лаборатория" -> RecorderScreen(
-                        hasPermission, requestPermission, recordingsDir
-                    )
-                    "Лаборатория голосов" -> VoiceLabScreen(hasPermission, requestPermission)
-                    else -> Text(
-                        "Раздел предусмотрен проектом. Его функции будут добавляться поэтапно; фиктивные данные не показываются.",
-                        color = Color.LightGray
-                    )
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (page) {
+                        "Мои близкие" -> PeopleScreen()
+                        "Тихая комната" -> QuietRoomScreen()
+                        "Настройки" -> SettingsScreen()
+                        "Анализ записей" -> AnalysisScreen(recordingsDir)
+                        "Голосовые записи" -> RecordingsScreen(recordingsDir)
+                        "Звуковая лаборатория" -> RecorderScreen(
+                            hasPermission, requestPermission, recordingsDir
+                        )
+                        "Лаборатория голосов" -> VoiceLabScreen(hasPermission, requestPermission)
+                        else -> Text(
+                            "Раздел предусмотрен проектом. Его функции будут добавляться поэтапно; фиктивные данные не показываются.",
+                            color = Color.LightGray
+                        )
+                    }
                 }
             }
         }
