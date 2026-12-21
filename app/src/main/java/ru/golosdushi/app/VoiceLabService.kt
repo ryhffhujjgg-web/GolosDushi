@@ -168,13 +168,14 @@ class VoiceLabService : Service() {
                         lastLevelBroadcast = now
                     }
                     if (segment.isEmpty()) {
-                        preRoll.addLast(frame)
-                        while (preRoll.size > 3) preRoll.removeFirst()
                         if (rms >= threshold) {
                             while (preRoll.isNotEmpty()) segment.add(preRoll.removeFirst())
                             segment.add(frame)
                             speechFrames = 1
                             silenceFrames = 0
+                        } else {
+                            preRoll.addLast(frame)
+                            while (preRoll.size > 3) preRoll.removeFirst()
                         }
                     } else {
                         segment.add(frame)
@@ -218,6 +219,7 @@ class VoiceLabService : Service() {
         val voskModel = model ?: return
         var resultJson = "{}"
         val recognizer = Recognizer(voskModel, SAMPLE_RATE.toFloat())
+        recognizer.setWords(true)
         try {
             var offset = 0
             while (offset < pcm.size) {
@@ -233,6 +235,11 @@ class VoiceLabService : Service() {
         val text = parsedResult.optString("text").trim()
         if (text.isBlank()) return
         val resultWords = parsedResult.optJSONArray("result")
+        val wordDetails = if (resultWords == null) emptyList() else (0 until resultWords.length()).mapNotNull { i ->
+            resultWords.optJSONObject(i)?.let { word ->
+                VoiceWord(word.optString("word"), word.optDouble("start"), word.optDouble("end"), word.optDouble("conf"))
+            }
+        }
         val confidence = if (resultWords == null || resultWords.length() == 0) 0.0 else {
             var sum = 0.0
             for (i in 0 until resultWords.length()) {
@@ -252,7 +259,8 @@ class VoiceLabService : Service() {
             durationMs = pcm.size * 1000L / (SAMPLE_RATE * 2L),
             text = text,
             fileName = fileName,
-            confidence = confidence
+            confidence = confidence,
+            words = wordDetails
         )
         VoiceLabStore.add(this, fragment)
         fragmentCount++
