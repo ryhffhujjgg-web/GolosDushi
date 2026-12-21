@@ -45,6 +45,7 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
     var fragments by remember { mutableStateOf(VoiceLabStore.all(context)) }
     var question by rememberSaveable { mutableStateOf("") }
     var latestTranscript by rememberSaveable { mutableStateOf(VoiceLabStore.all(context).firstOrNull()?.text.orEmpty()) }
+    var partialTranscript by remember { mutableStateOf("") }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var answer by remember { mutableStateOf<VoiceAnswer?>(null) }
@@ -74,10 +75,13 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
                         preparing = false; scanning = false; paused = false; level = 0f
                         fragments = VoiceLabStore.all(context)
                         latestTranscript = fragments.firstOrNull()?.text.orEmpty()
+                        partialTranscript = ""
                     }
+                    "partial" -> { partialTranscript = intent.getStringExtra(VoiceLabService.EXTRA_MESSAGE).orEmpty() }
                     "fragment" -> {
                         fragments = VoiceLabStore.all(context)
                         latestTranscript = intent.getStringExtra(VoiceLabService.EXTRA_MESSAGE).orEmpty().ifBlank { fragments.firstOrNull()?.text.orEmpty() }
+                        partialTranscript = ""
                     }
                 }
             }
@@ -199,12 +203,18 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
             }
         }
 
-        if (latestTranscript.isNotBlank()) {
+        if (partialTranscript.isNotBlank() || latestTranscript.isNotBlank()) {
             Card(colors = CardDefaults.cardColors(containerColor = VoicePanel)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Последняя расшифровка", color = VoiceGold, style = MaterialTheme.typography.titleMedium)
-                    Text(latestTranscript, color = Color.White, style = MaterialTheme.typography.bodyLarge)
-                    Text("Текст сохраняется в архиве фрагментов.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    if (partialTranscript.isNotBlank()) {
+                        Text("Распознаётся сейчас", color = VoiceCyan, style = MaterialTheme.typography.titleMedium)
+                        Text(partialTranscript, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    if (latestTranscript.isNotBlank()) {
+                        Text("Последняя сохранённая расшифровка", color = VoiceGold, style = MaterialTheme.typography.titleMedium)
+                        Text(latestTranscript, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Text("Завершённые фразы сохраняются в архиве фрагментов.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
