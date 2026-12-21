@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.MediaPlayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,6 +37,10 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
     var fragments by remember { mutableStateOf(VoiceLabStore.all(context)) }
     var question by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf<VoiceAnswer?>(null) }
+    var archiveSearch by remember { mutableStateOf("") }
+    var elapsedSeconds by remember { mutableIntStateOf(0) }
+    var playingFile by remember { mutableStateOf<String?>(null) }
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -65,13 +70,23 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
         ContextCompat.registerReceiver(
             context, receiver, IntentFilter(VoiceLabService.EVENT), ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        onDispose { context.unregisterReceiver(receiver) }
+        onDispose {
+            context.unregisterReceiver(receiver)
+            try { mediaPlayer?.release() } catch (_: Exception) {}
+            mediaPlayer = null
+        }
     }
 
     LaunchedEffect(scanning) {
         while (scanning) {
             fragments = VoiceLabStore.all(context)
             delay(2000)
+        }
+    }
+    LaunchedEffect(scanning, paused) {
+        while (scanning && !paused) {
+            delay(1000)
+            elapsedSeconds++
         }
     }
 
@@ -107,6 +122,7 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
                     trackColor = Color(0xFF263B50)
                 )
                 Text("Уровень входящего звука", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Text("Время сеанса: %02d:%02d".format(elapsedSeconds / 60, elapsedSeconds % 60), color = Color.White)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Text(count.toString(), color = VoiceGold, style = MaterialTheme.typography.headlineMedium)
@@ -135,6 +151,7 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
                                     scanning = true
                                     preparing = true
                                     count = 0
+                                    elapsedSeconds = 0
                                     status = "Запуск лаборатории…"
                                 } catch (e: Exception) {
                                     status = "Не удалось запустить: " + (e.message ?: "ошибка Android")
@@ -191,7 +208,15 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
             }
         }
 
-        Text("Последние голосовые фрагменты", color = VoiceGold, style = MaterialTheme.typography.titleMedium)
+        Text("Архив голосовых фрагментов", color = VoiceGold, style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = archiveSearch,
+            onValueChange = { archiveSearch = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Поиск по распознанным словам") },
+            singleLine = true
+        )
+        val visibleFragments = fragments.filter { archiveSearch.isBlank() || it.text.contains(archiveSearch, ignoreCase = true) }
         if (fragments.isEmpty()) {
             Text("Пока нет распознанных фрагментов. Запусти сканирование и дождись обнаружения разборчивой речи.", color = Color.LightGray)
         } else {
@@ -199,7 +224,7 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
                 modifier = Modifier.weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(fragments.take(30), key = { it.id }) { fragment ->
+                items(visibleFragments, key = { it.id }) { fragment ->
                     Card(colors = CardDefaults.cardColors(containerColor = VoicePanel)) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -224,11 +249,36 @@ fun VoiceLabScreen(hasPermission: Boolean, requestPermission: () -> Unit) {
                                 "Длительность: " + String.format(Locale.getDefault(), "%.1f", fragment.durationMs / 1000.0) + " с · " + fragment.fileName,
                                 color = Color.Gray, style = MaterialTheme.typography.bodySmall
                             )
+                            OutlinedButton(onClick = {
+                                try {
+                                    mediaPlayer?.release()
+                                    val audioFile = File(VoiceLabStore.clipsDir(context), fragment.fileName)
+                                    if (!audioFile.exists()) {
+                                        status = "Оригинальный аудиофрагмент не найден."
+                                    } else {
+                                        val player = MediaPlayer()
+                                        mediaPlayer = player
+                                        playingFile = fragment.fileName
+                                        player.setDataSource(audioFile.absolutePath)
+                                        player.setOnPreparedListener { it.start() }
+                                        player.setOnCompletionListener {
+                                            it.release()
+                                            if (playingFile == fragment.fileName) playingFile = null
+                                            mediaPlayer = null
+                                        }
+                                        player.prepareAsync()
+                                        status = "Подготовка воспроизведения оригинала…"
+                                    }
+                                } catch (e: Exception) {
+                                    status = "Не удалось воспроизвести фрагмент: " + (e.message ?: "ошибка")
+                                }
+                            }) { Text(if (playingFile == fragment.fileName) "Воспроизводится" else "Прослушать оригинал") }
                         }
                     }
                 }
             }
         }
+        if (fragments.isNotEmpty() && visibleFragments.isEmpty()) Text("По этому запросу совпадений нет.", color = Color.LightGray)
         Text("Фрагменты сохраняются локально. Микрофон не передаёт звук в интернет. Распознавание может ошибаться на шуме и при наложении голосов.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
     }
 }
