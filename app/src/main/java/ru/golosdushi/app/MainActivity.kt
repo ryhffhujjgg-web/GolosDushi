@@ -40,7 +40,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import android.content.pm.PackageManager\nimport android.Manifest\nimport android.content.Context\nimport android.os.Build
+import android.content.pm.PackageManager
+import android.Manifest
+import android.os.Build
 import rikka.shizuku.Shizuku
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -110,7 +112,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val SHIZUKU_REQUEST_CODE = 2402\n        private const val JARVIS_PERMISSION_REQUEST = 2403
+        private const val SHIZUKU_REQUEST_CODE = 2402
+        private const val JARVIS_PERMISSION_REQUEST = 2403
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -135,7 +138,9 @@ class MainActivity : ComponentActivity() {
                         actionExecutor.execute(name, args)
                     }
                 },
-                onRunCommand = { command -> runAgentCommand(command) },\n                onStartJarvis = { startJarvisService() },\n                onStopJarvis = { stopJarvisService() },
+                onRunCommand = { command -> runAgentCommand(command) },
+                onStartJarvis = { startJarvisService() },
+                onStopJarvis = { stopJarvisService() },
                 onSpeak = { text ->
                     if (text.isNotBlank()) textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mobile-agent-answer")
                 }
@@ -143,7 +148,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startJarvisService() {\n        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)\n        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)\n        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }\n        if (missing.isNotEmpty()) {\n            requestPermissions(missing.toTypedArray(), JARVIS_PERMISSION_REQUEST)\n            return\n        }\n        val intent = Intent(this, JarvisService::class.java).setAction(JarvisService.ACTION_START)\n        try { if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent) }\n        catch (e: Exception) { shizukuStatus.value = "Не удалось запустить Джарвис: ${e.localizedMessage}" }\n    }\n\n    private fun stopJarvisService() {\n        stopService(Intent(this, JarvisService::class.java).setAction(JarvisService.ACTION_STOP))\n    }\n\n    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {\n        super.onRequestPermissionsResult(requestCode, permissions, grantResults)\n        if (requestCode == JARVIS_PERMISSION_REQUEST && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) startJarvisService()\n    }\n\n    override fun onResume() {
+    private fun startJarvisService() {
+        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing.toTypedArray(), JARVIS_PERMISSION_REQUEST)
+            return
+        }
+        val intent = Intent(this, JarvisService::class.java).setAction(JarvisService.ACTION_START)
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        } catch (e: Exception) {
+            shizukuStatus.value = "Не удалось запустить Джарвис: ${e.localizedMessage}"
+        }
+    }
+
+    private fun stopJarvisService() {
+        stopService(Intent(this, JarvisService::class.java).setAction(JarvisService.ACTION_STOP))
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == JARVIS_PERMISSION_REQUEST && grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        ) startJarvisService()
+    }\n\n    override fun onResume() {
         super.onResume()
         refreshShizukuStatus()
     }
