@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -206,6 +208,8 @@ private fun AgentHome(
     var prompt by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("Gemini подключён. Можно вводить поручения текстом или голосом.") }
     var busy by remember { mutableStateOf(false) }
+    var diagnosticsBusy by remember { mutableStateOf(false) }
+    var diagnosticsResult by remember { mutableStateOf("Результат проверки пока отсутствует.") }
     var command by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val log = remember { mutableStateListOf("MobileAgent 2.0.0: подключён диспетчер действий. Доступны запуск приложений, сайты, поиск и настройки.") }
@@ -239,7 +243,7 @@ private fun AgentHome(
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(18.dp),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("МОЙ АГЕНТ", style = MaterialTheme.typography.headlineSmall)
@@ -253,9 +257,26 @@ private fun AgentHome(
                         Button(onClick = onRequestShizukuPermission, modifier = Modifier.fillMaxWidth()) {
                             Text("Разрешить доступ MobileAgent")
                         }
-                        Button(onClick = { answer = onRunShizukuDiagnostics() }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Проверить системный доступ")
-                        }
+                        Button(
+                            onClick = {
+                                if (!diagnosticsBusy) {
+                                    diagnosticsBusy = true
+                                    diagnosticsResult = "Выполняется проверка…"
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { onRunShizukuDiagnostics() }
+                                                .getOrElse { "Ошибка проверки: " + (it.localizedMessage ?: it.javaClass.simpleName) }
+                                        }
+                                        diagnosticsResult = result
+                                        diagnosticsBusy = false
+                                        addLog("Диагностика Shizuku: " + result)
+                                    }
+                                }
+                            },
+                            enabled = !diagnosticsBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (diagnosticsBusy) "Проверка…" else "Проверить системный доступ") }
+                        Text(diagnosticsResult, style = MaterialTheme.typography.bodySmall)
                         Text("Shizuku не даёт root. Доступ ограничен полномочиями ADB и разрешениями Android.",
                             style = MaterialTheme.typography.bodySmall)
                     }
