@@ -12,8 +12,23 @@ android {
         applicationId = "ru.golosdushi.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.0.0-agent"
+        versionCode = 7
+        versionName = "1.0.1-agent"
+    }
+
+    // Explicitly enable both legacy and modern APK signing schemes for
+    // compatibility with Android package installers from different vendors.
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
