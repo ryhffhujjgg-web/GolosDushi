@@ -47,16 +47,11 @@ class GeminiClient {
             return extractText(candidate).ifBlank { "Gemini вернул пустой ответ." }
         }
 
-        val followUpContents = JSONArray()
-            .put(userTurn)
-            .put(candidateContent)
-            .put(JSONObject().put("role", "user").put("parts", functionResponses))
-        val followUp = baseRequest().put("contents", followUpContents)
-        val finalResponse = post(apiKey, followUp)
-        val finalCandidate = finalResponse.optJSONArray("candidates")?.optJSONObject(0)
-        val finalText = finalCandidate?.let { extractText(it) }.orEmpty()
-
-        return finalText.ifBlank { executed.joinToString("\n") }
+        // Return tool results immediately instead of making a second sequential Gemini
+        // request just to rephrase them. This noticeably reduces command latency.
+        return executed.filter { it.isNotBlank() }.joinToString("\n").ifBlank {
+            "Gemini выбрал действие, но телефон не вернул результат."
+        }
     }
 
     private fun baseRequest(): JSONObject {
