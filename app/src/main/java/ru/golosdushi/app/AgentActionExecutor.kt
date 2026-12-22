@@ -110,9 +110,12 @@ class AgentActionExecutor(context: Context) {
         val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             val resolver = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            if (resolver == null) return "Android не нашёл приложение для открытия ссылки поиска. Запрос: $query"
+                ?: return "Android не нашёл приложение для открытия ссылки поиска. Запрос не выполнен: $query"
+            val handlerName = runCatching {
+                resolver.loadLabel(packageManager).toString()
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: resolver.activityInfo?.packageName ?: "неизвестное приложение"
             appContext.startActivity(intent)
-            "Ссылка $service передана Android. Запрос: $query"
+            "Android открыл обработчик «$handlerName» для поиска $service. Запрос: $query. Если открылся браузер вместо приложения, включи поддерживаемые ссылки для $service в настройках Android."
         } catch (e: Exception) {
             "Не удалось передать ссылку $service Android: ${e.localizedMessage ?: e.javaClass.simpleName}. Запрос: $query"
         }
