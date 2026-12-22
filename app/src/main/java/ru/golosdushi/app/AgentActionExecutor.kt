@@ -2,6 +2,7 @@ package ru.golosdushi.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.app.ActivityManager
 import android.media.AudioManager
@@ -102,36 +103,47 @@ class AgentActionExecutor(context: Context) {
         val uri = runCatching { Uri.parse(value) }.getOrNull()
             ?: return "Не удалось разобрать адрес."
         if (uri.scheme !in listOf("http", "https") || uri.host.isNullOrBlank()) {
-            return "Разрешены только веб-адреса http и https."
+            return "Это не похоже на адрес сайта. Сформулируй запрос через «найди …»."
         }
-        return runCatching {
-            appContext.startActivity(
-                Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            "Открываю сайт: ${uri.host}"
-        }.getOrElse { "Не удалось открыть сайт: ${it.localizedMessage ?: "ошибка"}" }
+        return openInBrowser(uri, "Открываю сайт: ${uri.host}")
     }
 
     private fun searchWeb(query: String): String {
         if (query.isBlank()) return "Не указан поисковый запрос."
         val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
-        return runCatching {
-            appContext.startActivity(
-                Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            "Открываю поиск Google по запросу: $query"
-        }.getOrElse { "Не удалось открыть поиск: ${it.localizedMessage ?: "ошибка"}" }
+        return openInBrowser(uri, "Открываю результаты Google: $query")
     }
 
     private fun searchYouTube(query: String): String {
         if (query.isBlank()) return "Не указан запрос для поиска в YouTube."
         val uri = Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))
         return runCatching {
-            appContext.startActivity(
-                Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            val youtubeIntent = Intent(Intent.ACTION_VIEW, uri)
+                .setPackage("com.google.android.youtube")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                appContext.startActivity(youtubeIntent)
+            } catch (_: ActivityNotFoundException) {
+                openInBrowser(uri, "Открываю поиск YouTube: $query")
+            }
             "Открываю результаты поиска YouTube: $query"
-        }.getOrElse { "Не удалось открыть поиск YouTube: ${it.localizedMessage ?: "ошибка"}" }
+        }.getOrElse { openInBrowser(uri, "Открываю поиск YouTube: $query") }
+    }
+
+    private fun openInBrowser(uri: Uri, success: String): String {
+        val chrome = Intent(Intent.ACTION_VIEW, uri)
+            .setPackage("com.android.chrome")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            try {
+                appContext.startActivity(chrome)
+            } catch (_: ActivityNotFoundException) {
+                appContext.startActivity(
+                    Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+            success
+        }.getOrElse { "Не удалось открыть ссылку с поисковым запросом: ${it.localizedMessage ?: "ошибка Android"}" }
     }
 
     private fun openSettings(section: String): String {
