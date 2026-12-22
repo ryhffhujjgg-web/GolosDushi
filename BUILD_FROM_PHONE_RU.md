@@ -1,13 +1,32 @@
-# Сборка APK с телефона через GitHub Actions
+# Сборка MobileAgent с телефона и в Google Colab
 
-Исходный проект находится прямо в корне этого репозитория. APK появится только после успешного запуска GitHub Actions.
+Основной способ сборки — GitHub Actions. Colab оставлен как запасной вариант.
 
-## Запуск и получение APK
-1. Откройте вкладку Actions.
-2. Выберите Build Android APK. После загрузки файлов сборка запускается автоматически; также можно нажать Run workflow.
-3. Дождитесь статуса Success. Если статус Failure, откройте запуск и изучите лог.
-4. Внизу успешного запуска откройте Artifacts и скачайте Golos-Dushi-debug-apk.
-5. Распакуйте скачанный ZIP и установите app-debug.apk на телефон.
+## GitHub Actions
+1. Открой репозиторий `GolosDushi`.
+2. Перейди в **Actions**.
+3. Выбери **Build MobileAgent APK**.
+4. Запусти workflow или дождись автоматического запуска после push.
+5. Скачай artifact `MobileAgent-debug-apk`.
 
-## Ограничения текущей версии
-Это стартовая версия: главный экран и запись WAV PCM 16-bit mono 48 kHz реализованы в исходниках. Room-архив, фоновый сервис, полноценный анализ, спектрограмма, распознавание речи, обработка, отчёты и FM-сканирование ещё не реализованы. Успешная облачная сборка докажет только, что APK собрался; проверка на реальном телефоне остаётся отдельным обязательным этапом.
+## Google Colab
+Выполни команды по отдельности:
+
+```bash
+!apt-get update -qq
+!apt-get install -y openjdk-17-jdk unzip
+!wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip -O /content/gradle.zip
+!unzip -q /content/gradle.zip -d /content/
+!git clone -b agent-rebuild https://github.com/ryhffhujjgg-web/GolosDushi.git /content/MobileAgent
+%cd /content/MobileAgent
+!/content/gradle-8.9/bin/gradle --no-daemon assembleDebug
+```
+
+Скачать APK:
+
+```python
+from google.colab import files
+files.download('/content/MobileAgent/app/build/outputs/apk/debug/app-debug.apk')
+```
+
+Сессии Colab могут завершаться. Для постоянной истории исходников и повторяемой сборки используй GitHub.
