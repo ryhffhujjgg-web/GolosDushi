@@ -13,6 +13,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,9 +24,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * MobileAgent 4.0 voice assistant service.
- * Visible microphone foreground service. The Android speech provider detects the wake phrase;
- * every actual user command is sent to Gemini for interpretation and function calling.
+ * Reuses one SpeechRecognizer instance between utterances to reduce microphone handoffs.
+ * Android speech recognition detects the wake phrase; Gemini interprets each command.
  */
 class JarvisService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -35,12 +35,37 @@ class JarvisService : Service() {
     private var waitingForCommand = false
     private var processing = false
     private var restarting = false
+    private var ttsReady = false
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) tts?.language = Locale("ru", "RU")
+            ttsReady = status == TextToSpeech.SUCCESS
+            if (ttsReady) {
+                tts?.language = Locale("ru", "RU")
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) = Unit
+                    override fun onDone(id: String?) {
+                        handler.post {
+                            if (id == ANSWER_UTTERANCE) {
+                                processing = false
+                                scheduleRestart(250)
+                            }
+                        }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        handler.post {
+                            if (id == ANSWER_UTTERANCE) {
+                                processing = false
+                                scheduleRestart(250)
+                            }
+                        }
+                    }
+                    override fun onError(id: String?, errorCode: Int) = onError(id)
+                })
+            }
         }
     }
 
@@ -55,74 +80,91 @@ class JarvisService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (recognizer == null) createRecognizer()
         startRecognition()
         return START_STICKY
     }
 
+    private fun createRecognizer() {
+        recognizer = SpeechRecognizer.createSpeechRecognizer(applicationContext).also { speech ->
+            speech.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: android.os.Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onPartialResults(partialResults: android.os.Bundle?) = Unit
+                override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
+
+                override fun onResults(results: android.os.Bundle?) {
+                    val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull().orEmpty()
+                    handleRecognizedText(heard)
+                }
+
+                override fun onError(error: Int) {
+                    if (!processing) scheduleRestart(
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH ||
+                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 250 else 700
+                    )
+                }
+            })
+        }
+    }
+
     private fun startRecognition() {
         if (processing || restarting) return
-        handler.post {
-            runCatching { recognizer?.destroy() }
-            recognizer = SpeechRecognizer.createSpeechRecognizer(applicationContext).also { speech ->
-                speech.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: android.os.Bundle?) = Unit
-                    override fun onBeginningOfSpeech() = Unit
-                    override fun onRmsChanged(rmsdB: Float) = Unit
-                    override fun onBufferReceived(buffer: ByteArray?) = Unit
-                    override fun onEndOfSpeech() = Unit
-                    override fun onPartialResults(partialResults: android.os.Bundle?) = Unit
-                    override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
-
-                    override fun onResults(results: android.os.Bundle?) {
-                        val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull().orEmpty()
-                        handleRecognizedText(heard)
-                    }
-
-                    override fun onError(error: Int) {
-                        if (!processing) scheduleRestart(1200)
-                    }
-                })
-                val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                }
-                runCatching { speech.startListening(request) }
-                    .onFailure { scheduleRestart(1800) }
-            }
+        val speech = recognizer ?: run {
+            createRecognizer()
+            recognizer
+        } ?: return
+        val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 600L)
         }
+        runCatching { speech.startListening(request) }
+            .onFailure { scheduleRestart(700) }
     }
 
     private fun handleRecognizedText(text: String) {
         val phrase = text.trim()
         if (phrase.isBlank()) {
-            scheduleRestart(700)
+            scheduleRestart(250)
             return
         }
+
         if (!waitingForCommand) {
             val normalized = phrase.lowercase(Locale.ROOT).replace("ё", "е")
-            val wake = normalized.contains("джарвис") || normalized.contains("джарвес") ||
-                normalized.contains("жарвис") || normalized.contains("jarvis")
-            if (wake) {
+            val wakeRegex = Regex("(джарвис|джарвес|жарвис|jarvis)")
+            val match = wakeRegex.find(normalized)
+            if (match == null) {
+                scheduleRestart(250)
+                return
+            }
+            val remainder = phrase.substring(match.range.last + 1).trim().trim(',', '.', '!', '?', ':', ';')
+            if (remainder.isBlank()) {
                 waitingForCommand = true
                 updateNotification("Джарвис активирован — говорите поручение")
-                speak("Слушаю")
-                scheduleRestart(900)
+                scheduleRestart(250)
             } else {
-                scheduleRestart(500)
+                processCommand(remainder)
             }
             return
         }
 
         waitingForCommand = false
+        processCommand(phrase)
+    }
+
+    private fun processCommand(phrase: String) {
+        waitingForCommand = false
         processing = true
         updateNotification("Передаю поручение Gemini")
-        runCatching { recognizer?.destroy() }
-        recognizer = null
         scope.launch {
             val answer = withContext(Dispatchers.IO) {
                 runCatching {
@@ -133,10 +175,8 @@ class JarvisService : Service() {
                     }
                 }.getOrElse { "Ошибка Gemini: ${it.localizedMessage ?: "не удалось обработать поручение"}" }
             }
-            updateNotification("Ожидаю команду «Джарвис»")
-            speak(answer)
-            processing = false
-            scheduleRestart(700)
+            updateNotification("Ответ готов")
+            speakAnswer(answer)
         }
     }
 
@@ -149,9 +189,21 @@ class JarvisService : Service() {
         }, delay)
     }
 
+    private fun speakAnswer(text: String) {
+        if (text.isBlank() || !ttsReady || tts == null) {
+            processing = false
+            scheduleRestart(250)
+            return
+        }
+        val result = tts?.speak(text.take(1800), TextToSpeech.QUEUE_FLUSH, null, ANSWER_UTTERANCE)
+        if (result == TextToSpeech.ERROR) {
+            processing = false
+            scheduleRestart(250)
+        }
+    }
+
     private fun speak(text: String) {
-        if (text.isBlank()) return
-        tts?.speak(text.take(3500), TextToSpeech.QUEUE_FLUSH, null, "jarvis-answer")
+        if (text.isNotBlank()) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis-notice")
     }
 
     private fun buildNotification(message: String): Notification =
@@ -177,6 +229,7 @@ class JarvisService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        runCatching { recognizer?.cancel() }
         runCatching { recognizer?.destroy() }
         recognizer = null
         tts?.stop()
@@ -193,5 +246,6 @@ class JarvisService : Service() {
         const val ACTION_STOP = "ru.golosdushi.app.action.STOP_JARVIS"
         private const val CHANNEL_ID = "mobile_agent_voice"
         private const val NOTIFICATION_ID = 4401
+        private const val ANSWER_UTTERANCE = "jarvis-answer"
     }
 }
