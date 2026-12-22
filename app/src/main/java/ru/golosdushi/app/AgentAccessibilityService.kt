@@ -15,6 +15,11 @@ class AgentAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val root = rootInActiveWindow ?: return
+        // Keep the last external-app snapshot when the user returns to MobileAgent.
+        if (root.packageName?.toString() == packageName) {
+            root.recycle()
+            return
+        }
         try {
             val lines = mutableListOf<String>()
             collectVisibleText(root, lines, 0)
