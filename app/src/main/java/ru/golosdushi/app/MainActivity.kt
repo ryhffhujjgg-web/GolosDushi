@@ -4,7 +4,11 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,9 +46,13 @@ class MainActivity : ComponentActivity() {
     private val keyStore by lazy { ApiKeyStore(applicationContext) }
     private val geminiClient by lazy { GeminiClient() }
     private val actionExecutor by lazy { AgentActionExecutor(applicationContext) }
+    private var textToSpeech: TextToSpeech? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        textToSpeech = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) textToSpeech?.language = Locale("ru", "RU")
+        }
         setContent {
             AgentHome(
                 hasSavedKey = keyStore.read() != null,
@@ -56,9 +64,19 @@ class MainActivity : ComponentActivity() {
                         actionExecutor.execute(name, args)
                     }
                 },
-                onRunCommand = { command -> runAgentCommand(command) }
+                onRunCommand = { command -> runAgentCommand(command) },
+                onSpeak = { text ->
+                    if (text.isNotBlank()) textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mobile-agent-answer")
+                }
             )
         }
+    }
+
+    override fun onDestroy() {
+        textToSpeech?.stop()
+        textToSpeech?.shutdown()
+        textToSpeech = null
+        super.onDestroy()
     }
 
     private fun runAgentCommand(rawCommand: String): String {
@@ -101,15 +119,37 @@ private fun AgentHome(
     onSaveKey: (String) -> Unit,
     onClearKey: () -> Unit,
     onAskGemini: (String) -> String,
-    onRunCommand: (String) -> String
+    onRunCommand: (String) -> String,
+    onSpeak: (String) -> Unit
 ) {
     var apiKeyInput by remember { mutableStateOf("") }
     var keySaved by remember { mutableStateOf(hasSavedKey) }
     var prompt by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf("Gemini подключён. Теперь он может вызывать разрешённые функции телефона.") }
+    var answer by remember { mutableStateOf("Gemini подключён. Можно вводить поручения текстом или голосом.") }
     var busy by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                prompt = spoken
+                addLog("Распознана голосовая команда: $spoken")
+            }
+        }
+    }
+
+    fun startVoiceInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Скажите поручение для MobileAgent")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        runCatching { speechLauncher.launch(intent) }
+            .onFailure { answer = "Голосовой ввод недоступен: проверьте службу распознавания речи Google." }
+    }
     val log = remember { mutableStateListOf("MobileAgent 2.0.0: подключён диспетчер действий. Доступны запуск приложений, сайты, поиск и настройки.") }
 
     fun addLog(message: String) {
@@ -125,7 +165,7 @@ private fun AgentHome(
             ) {
                 Text("МОЙ АГЕНТ", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Gemini понимает поручение и вызывает функции телефона. Доступные действия расширяются поэтапно.",
+                    "Голосовой ввод распознаёт русскую речь, Gemini понимает поручение, а ответы озвучиваются системным голосом Android.",
                     style = MaterialTheme.typography.bodyMedium
                 )
 
@@ -183,6 +223,9 @@ private fun AgentHome(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text("Поручение агенту", style = MaterialTheme.typography.titleMedium)
+                        Button(onClick = { startVoiceInput() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("🎙 Сказать поручение")
+                        }
                         OutlinedTextField(
                             value = prompt,
                             onValueChange = { prompt = it },
@@ -202,6 +245,7 @@ private fun AgentHome(
                                                 .getOrElse { "Ошибка: ${it.localizedMessage ?: "не удалось выполнить запрос"}" }
                                         }
                                         answer = result
+                                        onSpeak(result)
                                         addLog(if (result.startsWith("Ошибка") || result.startsWith("Gemini не")) "Запрос завершился с ошибкой." else "Поручение обработано.")
                                         busy = false
                                     }
