@@ -195,6 +195,18 @@ class MainActivity : ComponentActivity() {
         val command = rawCommand.trim()
         val lower = command.lowercase(Locale.ROOT)
 
+        val youtubePrefixes = listOf("найди в ютубе ", "найди на ютубе ", "поищи в ютубе ", "поищи на ютубе ")
+        val youtubePrefix = youtubePrefixes.firstOrNull { lower.startsWith(it) }
+        if (youtubePrefix != null) {
+            val query = command.drop(youtubePrefix.length).trim()
+            if (query.isBlank()) return "Укажи, какое видео или музыку искать на YouTube."
+            return actionExecutor.execute("search_youtube", JSONObject().put("query", query))
+        }
+        if (lower.startsWith("найди видео ") || lower.startsWith("найди музыку ")) {
+            val query = command.substringAfter(" ", "").trim()
+            if (query.isNotBlank()) return actionExecutor.execute("search_youtube", JSONObject().put("query", query))
+        }
+
         val searchPrefixes = listOf("найди ", "поиск ", "ищи ")
         val searchPrefix = searchPrefixes.firstOrNull { lower.startsWith(it) }
         if (searchPrefix != null) {
