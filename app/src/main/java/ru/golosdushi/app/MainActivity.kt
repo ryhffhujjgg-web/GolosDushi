@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -34,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -256,7 +259,7 @@ private fun AgentHome(
     var diagnosticsResult by remember { mutableStateOf("Результат проверки пока отсутствует.") }
     var command by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val log = remember { mutableStateListOf("MobileAgent 4.1.0: сведения об устройстве, список приложений, громкость и запуск приложений.") }
+    val log = remember { mutableStateListOf("MobileAgent 4.2.0: сведения об устройстве, список приложений, громкость и запуск приложений.") }
 
     fun addLog(message: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
@@ -284,13 +287,34 @@ private fun AgentHome(
             .onFailure { answer = "Голосовой ввод недоступен: проверьте службу распознавания речи Google." }
     }
 
-    MaterialTheme {
+    val agentColors = darkColorScheme(
+        primary = Color(0xFF70E1D1),
+        onPrimary = Color(0xFF06211F),
+        secondary = Color(0xFF9AB8FF),
+        background = Color(0xFF0A1020),
+        surface = Color(0xFF151F33),
+        surfaceVariant = Color(0xFF202C43),
+        onBackground = Color(0xFFEAF1FF),
+        onSurface = Color(0xFFEAF1FF),
+        onSurfaceVariant = Color(0xFFAAB8D0)
+    )
+
+    MaterialTheme(colorScheme = agentColors) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("МОЙ АГЕНТ", style = MaterialTheme.typography.headlineSmall)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF172A3C))
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("MOBILE AGENT", style = MaterialTheme.typography.labelLarge, color = Color(0xFF70E1D1))
+                        Text("Джарвис", style = MaterialTheme.typography.headlineLarge, color = Color.White)
+                        Text("Голосовое управление • Gemini • Android", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB8C9DD))
+                    }
+                }
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Системный доступ Shizuku", style = MaterialTheme.typography.titleMedium)
@@ -479,7 +503,7 @@ private fun AgentHome(
                 ) {
                     items(log) { entry -> Text(entry, style = MaterialTheme.typography.bodySmall) }
                 }
-                Text("MobileAgent 4.1.0", style = MaterialTheme.typography.labelSmall)
+                Text("MOBILE AGENT  •  4.2.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
