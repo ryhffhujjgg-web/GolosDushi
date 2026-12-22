@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +39,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             AgentHome(
                 onOpenBrowser = { openUrl("https://www.google.com") },
-                onRunCommand = { command -> runAgentCommand(command) }
+                onRunCommand = { command -> runAgentCommand(command) },
+                onOpenAccessibilitySettings = { openAccessibilitySettings() },
+                onReadScreen = { readScreenSnapshot() }
             )
         }
     }
@@ -51,6 +54,26 @@ class MainActivity : ComponentActivity() {
             "Не найдено приложение для открытия ссылок."
         } catch (e: Exception) {
             "Не удалось открыть ссылку: ${e.localizedMessage ?: "неизвестная ошибка"}"
+        }
+    }
+
+    private fun openAccessibilitySettings(): String {
+        return try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            "Открой «Установленные приложения» или «Скачанные приложения», выбери «MobileAgent — чтение экрана» и включи службу вручную."
+        } catch (e: Exception) {
+            "Не удалось открыть настройки специальных возможностей: ${e.localizedMessage ?: "ошибка"}"
+        }
+    }
+
+    private fun readScreenSnapshot(): String {
+        val prefs = getSharedPreferences("agent_screen", MODE_PRIVATE)
+        val snapshot = prefs.getString("snapshot", null)
+        val capturedAt = prefs.getString("captured_at", null)
+        return if (snapshot.isNullOrBlank()) {
+            "Снимок экрана пока отсутствует. Включи службу специальных возможностей, открой нужную страницу и нажми «Прочитать экран» ещё раз."
+        } else {
+            "Последний локальный снимок (${capturedAt ?: "время неизвестно"}):\n$snapshot"
         }
     }
 
@@ -86,10 +109,13 @@ class MainActivity : ComponentActivity() {
 @androidx.compose.runtime.Composable
 private fun AgentHome(
     onOpenBrowser: () -> String,
-    onRunCommand: (String) -> String
+    onRunCommand: (String) -> String,
+    onOpenAccessibilitySettings: () -> String,
+    onReadScreen: () -> String
 ) {
     var command by remember { mutableStateOf("") }
-    val log = remember { mutableStateListOf("MobileAgent 1.0.3 запущен. Обработчик команд готов.") }
+    var screenText by remember { mutableStateOf("Снимок экрана ещё не получен.") }
+    val log = remember { mutableStateListOf("MobileAgent 1.0.4 запущен. Чтение экрана доступно после ручного включения службы.") }
 
     fun addLog(message: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
@@ -100,27 +126,47 @@ private fun AgentHome(
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("МОЙ АГЕНТ", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Этап 1: простые команды для открытия сайтов и поиска в интернете.",
+                    "Этап 2: чтение видимого текста экрана. Автоматические нажатия и ввод пока отключены.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text("Что уже умеет", style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Команды", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "«найди запрос» — поиск в Google.\n«открой сайт.ru» — открытие сайта в выбранном браузере.\nДругие команды пока не выполняются.",
+                            "«найди запрос» — поиск в Google.\n«открой сайт.ru» — открытие сайта в выбранном браузере.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
-                Button(
-                    onClick = { addLog(onOpenBrowser()) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Button(onClick = { addLog(onOpenBrowser()) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Открыть Google")
+                }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Доступ к экрану", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Служба может читать видимый текст других приложений. Данные снимка остаются в памяти приложения и не отправляются в интернет. Парольные и редактируемые поля исключаются. Не включай службу во время работы с конфиденциальными экранами, если не хочешь, чтобы их обычный видимый текст попал в локальный снимок.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { addLog(onOpenAccessibilitySettings()) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Открыть настройки доступа") }
+                        Button(
+                            onClick = {
+                                screenText = onReadScreen()
+                                addLog("Запрошено чтение последнего снимка экрана.")
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Прочитать экран") }
+                        Spacer(Modifier.height(6.dp))
+                        Text(screenText, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
@@ -153,7 +199,7 @@ private fun AgentHome(
                 ) {
                     items(log) { entry -> Text(entry, style = MaterialTheme.typography.bodySmall) }
                 }
-                Text("MobileAgent 1.0.3", style = MaterialTheme.typography.labelSmall)
+                Text("MobileAgent 1.0.4", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
