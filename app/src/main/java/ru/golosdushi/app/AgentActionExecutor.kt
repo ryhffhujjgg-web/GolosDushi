@@ -109,41 +109,37 @@ class AgentActionExecutor(context: Context) {
     }
 
     private fun searchWeb(query: String): String {
-        if (query.isBlank()) return "Не указан поисковый запрос."
-        val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
-        return openInBrowser(uri, "Открываю результаты Google: $query")
+        val cleaned = query.trim()
+        if (cleaned.isBlank()) return "Не указан поисковый запрос."
+        val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(cleaned))
+        return openSearchUri(uri, "Google", cleaned)
     }
 
     private fun searchYouTube(query: String): String {
-        if (query.isBlank()) return "Не указан запрос для поиска в YouTube."
-        val uri = Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))
-        return runCatching {
-            val youtubeIntent = Intent(Intent.ACTION_VIEW, uri)
-                .setPackage("com.google.android.youtube")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                appContext.startActivity(youtubeIntent)
-            } catch (_: ActivityNotFoundException) {
-                openInBrowser(uri, "Открываю поиск YouTube: $query")
-            }
-            "Открываю результаты поиска YouTube: $query"
-        }.getOrElse { openInBrowser(uri, "Открываю поиск YouTube: $query") }
+        val cleaned = query.trim()
+        if (cleaned.isBlank()) return "Не указан запрос для поиска в YouTube."
+        val uri = Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(cleaned))
+        return openSearchUri(uri, "YouTube", cleaned)
     }
 
-    private fun openInBrowser(uri: Uri, success: String): String {
-        val chrome = Intent(Intent.ACTION_VIEW, uri)
-            .setPackage("com.android.chrome")
+    /**
+     * Do not pin Chrome or YouTube: Android may route verified links to the
+     * matching app. The complete encoded query remains in the URL either way.
+     */
+    private fun openSearchUri(uri: Uri, service: String, query: String): String {
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+            .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return runCatching {
-            try {
-                appContext.startActivity(chrome)
-            } catch (_: ActivityNotFoundException) {
-                appContext.startActivity(
-                    Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
+        return try {
+            val resolver = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            if (resolver == null) {
+                return "Android не нашёл приложение для открытия ссылки поиска. Запрос: $query"
             }
-            success
-        }.getOrElse { "Не удалось открыть ссылку с поисковым запросом: ${it.localizedMessage ?: "ошибка Android"}" }
+            appContext.startActivity(intent)
+            "Ссылка поиска $service передана Android. Запрос: $query"
+        } catch (e: Exception) {
+            "Не удалось передать поиск $service Android: ${e.localizedMessage ?: e.javaClass.simpleName}. Запрос: $query"
+        }
     }
 
     private fun openSettings(section: String): String {
