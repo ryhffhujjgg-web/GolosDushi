@@ -186,8 +186,8 @@ class MainActivity : ComponentActivity() {
             return actionExecutor.execute("open_website", JSONObject().put("url", target))
         }
 
-        val volumeMatch = Regex("""(?:громкость|звук)(?:\\s+на)?\\s+(?:установи\\s+)?(\\d{1,3})""").find(lower)
-            ?: Regex("""(?:установи|сделай|поставь)\\s+(?:громкость|звук)\\s+(?:на\\s+)?(\\d{1,3})""").find(lower)
+        val volumeMatch = Regex("""(?:громкость|звук)(?:\s+на)?\s+(?:установи\s+)?(\d{1,3})""").find(lower)
+            ?: Regex("""(?:установи|сделай|поставь)\s+(?:громкость|звук)\s+(?:на\s+)?(\d{1,3})""").find(lower)
         return when {
             lower == "device_info" || lower.contains("информация об устройстве") || lower.contains("характеристики телефона") ->
                 actionExecutor.execute("device_info", JSONObject())
@@ -374,8 +374,8 @@ private fun AgentHome(
                                         normalized.contains("характеристики телефона") ||
                                         normalized.contains("список приложений") ||
                                         normalized.contains("какие приложения установлены") ||
-                                        Regex("""(?:громкость|звук).*\\d{1,3}""").containsMatchIn(normalized) ||
-                                        Regex("""(?:установи|сделай|поставь).*?(?:громкость|звук).*?\\d{1,3}""").containsMatchIn(normalized)
+                                        Regex("""(?:громкость|звук).*\d{1,3}""").containsMatchIn(normalized) ||
+                                        Regex("""(?:установи|сделай|поставь).*?(?:громкость|звук).*?\d{1,3}""").containsMatchIn(normalized)
                                     if (localCommand) {
                                         answer = "Выполняю команду на телефоне…"
                                     } else {
