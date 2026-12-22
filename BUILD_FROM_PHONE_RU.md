@@ -1,16 +1,21 @@
 # Сборка MobileAgent с телефона и в Google Colab
 
-Основной способ сборки — GitHub Actions. Colab оставлен как запасной вариант.
+Основной способ сборки — GitHub Actions. Рабочая ветка — `agent-rebuild`.
 
 ## GitHub Actions
-1. Открой репозиторий `GolosDushi`.
-2. Перейди в **Actions**.
-3. Выбери **Build MobileAgent APK**.
-4. Запусти workflow или дождись автоматического запуска после push.
-5. Скачай artifact `MobileAgent-debug-apk`.
+
+1. Откройте репозиторий `GolosDushi`.
+2. Перейдите в **Actions** и выберите **Build MobileAgent APK**.
+3. Откройте последний запуск для ветки `agent-rebuild`.
+4. Дождитесь статуса **Success** у всего workflow.
+5. В разделе **Artifacts** скачайте `MobileAgent-4.0.0-APK`.
+6. Распакуйте ZIP и установите `app-debug.apk`.
+
+Не устанавливайте артефакт из неуспешного или промежуточного запуска.
 
 ## Google Colab
-Выполни команды по отдельности:
+
+Выполните команды по отдельности:
 
 ```bash
 !apt-get update -qq
@@ -29,4 +34,4 @@ from google.colab import files
 files.download('/content/MobileAgent/app/build/outputs/apk/debug/app-debug.apk')
 ```
 
-Сессии Colab могут завершаться. Для постоянной истории исходников и повторяемой сборки используй GitHub.
+Colab-сессия может завершиться; сохраняйте исходники в GitHub.
