@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
+ * MobileAgent 4.0 voice assistant service.
  * Visible microphone foreground service. The Android speech provider detects the wake phrase;
  * every actual user command is sent to Gemini for interpretation and function calling.
  */
