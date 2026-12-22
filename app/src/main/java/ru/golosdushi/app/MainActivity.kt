@@ -129,6 +129,12 @@ private fun AgentHome(
     var busy by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val log = remember { mutableStateListOf("MobileAgent 2.0.0: подключён диспетчер действий. Доступны запуск приложений, сайты, поиск и настройки.") }
+
+    fun addLog(message: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        log.add(0, "[$time] $message")
+    }
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
@@ -149,12 +155,6 @@ private fun AgentHome(
         }
         runCatching { speechLauncher.launch(intent) }
             .onFailure { answer = "Голосовой ввод недоступен: проверьте службу распознавания речи Google." }
-    }
-    val log = remember { mutableStateListOf("MobileAgent 2.0.0: подключён диспетчер действий. Доступны запуск приложений, сайты, поиск и настройки.") }
-
-    fun addLog(message: String) {
-        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        log.add(0, "[$time] $message")
     }
 
     MaterialTheme {
