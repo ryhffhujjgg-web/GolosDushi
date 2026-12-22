@@ -48,7 +48,7 @@ jobs:
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
-          "$AAPT" dump badging "$APK" | grep -F "package: name='ru.golosdushi.app' versionCode='42' versionName='4.2.0'"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='ru.golosdushi.app' versionCode='43' versionName='4.3.0'"
 
       - name: Verify APK signatures
         shell: bash
@@ -61,7 +61,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MobileAgent-4.2.0-APK
+          name: MobileAgent-4.3.0-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
