@@ -211,6 +211,8 @@ private fun AgentHome(
     onClearKey: () -> Unit,
     onAskGemini: (String) -> String,
     onRunCommand: (String) -> String,
+    onStartJarvis: () -> Unit,
+    onStopJarvis: () -> Unit,
     onSpeak: (String) -> Unit
 ) {
     var apiKeyInput by remember { mutableStateOf("") }
@@ -295,6 +297,15 @@ private fun AgentHome(
                     "Голосовой ввод распознаёт русскую речь, Gemini понимает поручение, а ответы озвучиваются системным голосом Android.",
                     style = MaterialTheme.typography.bodyMedium
                 )
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Фоновый режим «Джарвис»", style = MaterialTheme.typography.titleMedium)
+                        Text("После фразы «Джарвис» следующая команда автоматически отправляется в Gemini. Во время ожидания Android показывает постоянное уведомление и индикатор микрофона.", style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = onStartJarvis, modifier = Modifier.fillMaxWidth()) { Text("Включить Джарвис") }
+                        Button(onClick = onStopJarvis, modifier = Modifier.fillMaxWidth()) { Text("Выключить прослушивание") }
+                    }
+                }
 
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
