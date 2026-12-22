@@ -47,8 +47,12 @@ class GeminiClient {
                     continue
                 }
 
-                val result = runCatching { executeAction(name, args) }
-                    .getOrElse { "Действие не выполнено: ${it.localizedMessage ?: it.javaClass.simpleName}" }
+                val result = if (!AgentToolRegistry.isKnown(name)) {
+                    "Функция не зарегистрирована и не была запущена: $name"
+                } else {
+                    runCatching { executeAction(name, args) }
+                        .getOrElse { "Действие не выполнено: ${it.localizedMessage ?: it.javaClass.simpleName}" }
+                }
                 actionResults.add("$name: $result")
                 functionResponses.put(functionResponse(name, result))
                 callsInThisStep++
