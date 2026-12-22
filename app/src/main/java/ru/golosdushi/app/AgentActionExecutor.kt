@@ -2,7 +2,6 @@ package ru.golosdushi.app
 
 import android.content.Context
 import android.content.Intent
-import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.app.ActivityManager
 import android.media.AudioManager
@@ -42,7 +41,6 @@ class AgentActionExecutor(context: Context) {
             val label = normalize(it.label)
             label.contains(normalized) || normalized.contains(label)
         }
-
         if (matches.size == 1) return launch(matches.first().packageName)
         return null
     }
@@ -56,19 +54,11 @@ class AgentActionExecutor(context: Context) {
             val label = normalize(it.label)
             label.contains(normalized) || normalized.contains(label)
         }
-
         if (matches.size == 1) return launch(matches.first().packageName)
-        if (matches.size > 1) {
-            return "Нашёл несколько приложений: " + matches.take(6).joinToString { it.label } +
-                ". Уточни название."
-        }
-        val suggestions = apps.sortedBy { similarity(normalized, normalize(it.label)) }
-            .take(5).joinToString { it.label }
-        return if (suggestions.isBlank()) {
-            "Не нашёл приложение '$appName' среди доступных для запуска."
-        } else {
-            "Не нашёл '$appName'. Вот некоторые приложения на телефоне: $suggestions."
-        }
+        if (matches.size > 1) return "Нашёл несколько приложений: " + matches.take(6).joinToString { it.label } + ". Уточни название."
+        val suggestions = apps.sortedBy { similarity(normalized, normalize(it.label)) }.take(5).joinToString { it.label }
+        return if (suggestions.isBlank()) "Не нашёл приложение '$appName' среди доступных для запуска."
+        else "Не нашёл '$appName'. Вот некоторые приложения на телефоне: $suggestions."
     }
 
     private data class LaunchableApp(val label: String, val packageName: String)
@@ -76,15 +66,11 @@ class AgentActionExecutor(context: Context) {
     @Suppress("DEPRECATION")
     private fun getLaunchableApps(): List<LaunchableApp> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
-            .mapNotNull { info ->
-                val activity = info.activityInfo ?: return@mapNotNull null
-                val label = runCatching {
-                    info.loadLabel(packageManager).toString()
-                }.getOrNull()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                LaunchableApp(label, activity.packageName)
-            }
-            .distinctBy { it.packageName }
+        return packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL).mapNotNull { info ->
+            val activity = info.activityInfo ?: return@mapNotNull null
+            val label = runCatching { info.loadLabel(packageManager).toString() }.getOrNull()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            LaunchableApp(label, activity.packageName)
+        }.distinctBy { it.packageName }
     }
 
     private fun launch(packageName: String): String {
@@ -100,12 +86,9 @@ class AgentActionExecutor(context: Context) {
     private fun openWebsite(rawUrl: String): String {
         if (rawUrl.isBlank()) return "Не указан адрес сайта."
         val value = if (rawUrl.contains("://")) rawUrl else "https://$rawUrl"
-        val uri = runCatching { Uri.parse(value) }.getOrNull()
-            ?: return "Не удалось разобрать адрес."
-        if (uri.scheme !in listOf("http", "https") || uri.host.isNullOrBlank()) {
-            return "Это не похоже на адрес сайта. Сформулируй запрос через «найди …»."
-        }
-        return openInBrowser(uri, "Открываю сайт: ${uri.host}")
+        val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return "Не удалось разобрать адрес."
+        if (uri.scheme !in listOf("http", "https") || uri.host.isNullOrBlank()) return "Это не похоже на адрес сайта. Сформулируй запрос через «найди …»."
+        return openSearchUri(uri, "сайт", uri.host ?: rawUrl)
     }
 
     private fun searchWeb(query: String): String {
@@ -122,23 +105,16 @@ class AgentActionExecutor(context: Context) {
         return openSearchUri(uri, "YouTube", cleaned)
     }
 
-    /**
-     * Do not pin Chrome or YouTube: Android may route verified links to the
-     * matching app. The complete encoded query remains in the URL either way.
-     */
+    /** Android chooses the installed app or browser; keep the full query in the URL. */
     private fun openSearchUri(uri: Uri, service: String, query: String): String {
-        val intent = Intent(Intent.ACTION_VIEW, uri)
-            .addCategory(Intent.CATEGORY_BROWSABLE)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             val resolver = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            if (resolver == null) {
-                return "Android не нашёл приложение для открытия ссылки поиска. Запрос: $query"
-            }
+            if (resolver == null) return "Android не нашёл приложение для открытия ссылки поиска. Запрос: $query"
             appContext.startActivity(intent)
-            "Ссылка поиска $service передана Android. Запрос: $query"
+            "Ссылка $service передана Android. Запрос: $query"
         } catch (e: Exception) {
-            "Не удалось передать поиск $service Android: ${e.localizedMessage ?: e.javaClass.simpleName}. Запрос: $query"
+            "Не удалось передать ссылку $service Android: ${e.localizedMessage ?: e.javaClass.simpleName}. Запрос: $query"
         }
     }
 
@@ -153,9 +129,7 @@ class AgentActionExecutor(context: Context) {
             else -> return "Неизвестный раздел настроек."
         }
         return runCatching {
-            appContext.startActivity(
-                Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            appContext.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "Открываю системные настройки."
         }.getOrElse { "Не удалось открыть настройки: ${it.localizedMessage ?: "ошибка"}" }
     }
@@ -170,21 +144,25 @@ class AgentActionExecutor(context: Context) {
         val ramFree = (mem?.availMem ?: 0L) / (1024L * 1024L * 1024L)
         return "Устройство: " + Build.MANUFACTURER + " " + Build.MODEL + "\nAndroid: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\nБатарея: " + (if (battery >= 0) "$battery%" else "нет данных") + "\nОЗУ: " + ramFree + " из " + ramTotal + " ГБ свободно\nХранилище: " + free + " из " + total + " ГБ свободно"
     }
+
     private fun listApps(filter: String): String {
         val apps = getLaunchableApps().sortedBy { it.label.lowercase(Locale.ROOT) }
         val found = if (filter.isBlank()) apps else apps.filter { it.label.contains(filter, true) }
         if (found.isEmpty()) return "Приложения не найдены."
-        return "Приложения (" + found.size + "):\n" + found.take(80).joinToString("\n") { "• " + it.label }
+        return "Приложения (${found.size}):\n" + found.take(80).joinToString("\n") { "• " + it.label }
     }
+
     private fun setVolume(level: Int): String {
         if (level !in 0..100) return "Укажи громкость от 0 до 100."
         val audio = appContext.getSystemService(AudioManager::class.java) ?: return "Аудиосистема недоступна."
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        return runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, (max * level / 100.0).toInt(), 0); "Громкость установлена на " + level + "%." }.getOrElse { "Не удалось изменить громкость: " + (it.localizedMessage ?: "ограничение Android") }
+        return runCatching {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (max * level / 100.0).toInt(), 0)
+            "Громкость установлена на $level%."
+        }.getOrElse { "Не удалось изменить громкость: " + (it.localizedMessage ?: "ограничение Android") }
     }
 
-    private fun normalize(value: String): String =
-        value.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+    private fun normalize(value: String): String = value.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 
     private fun similarity(a: String, b: String): Int {
         if (a.isBlank() || b.isBlank()) return Int.MAX_VALUE
