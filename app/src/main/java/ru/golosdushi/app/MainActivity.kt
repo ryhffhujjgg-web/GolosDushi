@@ -38,6 +38,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import android.content.pm.PackageManager
+import rikka.shizuku.Shizuku
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -47,14 +49,48 @@ class MainActivity : ComponentActivity() {
     private val geminiClient by lazy { GeminiClient() }
     private val actionExecutor by lazy { AgentActionExecutor(applicationContext) }
     private var textToSpeech: TextToSpeech? = null
+    private val shizukuStatus = mutableStateOf("Проверяем Shizuku…")
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, _ ->
+        if (requestCode == SHIZUKU_REQUEST_CODE) refreshShizukuStatus()
+    }
+
+    private fun refreshShizukuStatus() {
+        shizukuStatus.value = when {
+            !Shizuku.pingBinder() -> "Shizuku не отвечает. Запусти службу в приложении Shizuku."
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED ->
+                "Подключено: разрешение выдано (UID ${Shizuku.getUid()})."
+            else -> "Сервер Shizuku работает. Нужно выдать разрешение MobileAgent."
+        }
+    }
+
+    private fun requestShizukuPermission() {
+        if (!Shizuku.pingBinder()) {
+            refreshShizukuStatus()
+            return
+        }
+        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+            refreshShizukuStatus()
+            return
+        }
+        Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
+    }
+
+    companion object {
+        private const val SHIZUKU_REQUEST_CODE = 2402
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         textToSpeech = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) textToSpeech?.language = Locale("ru", "RU")
         }
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
+        refreshShizukuStatus()
         setContent {
             AgentHome(
+                shizukuStatus = shizukuStatus.value,
+                onRefreshShizuku = { refreshShizukuStatus() },
+                onRequestShizukuPermission = { requestShizukuPermission() },
                 hasSavedKey = keyStore.read() != null,
                 onSaveKey = { keyStore.save(it) },
                 onClearKey = { keyStore.clear() },
@@ -72,7 +108,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshShizukuStatus()
+    }
+
     override fun onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
         textToSpeech?.stop()
         textToSpeech?.shutdown()
         textToSpeech = null
@@ -115,6 +157,9 @@ class MainActivity : ComponentActivity() {
 
 @androidx.compose.runtime.Composable
 private fun AgentHome(
+    shizukuStatus: String,
+    onRefreshShizuku: () -> Unit,
+    onRequestShizukuPermission: () -> Unit,
     hasSavedKey: Boolean,
     onSaveKey: (String) -> Unit,
     onClearKey: () -> Unit,
@@ -164,6 +209,20 @@ private fun AgentHome(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("МОЙ АГЕНТ", style = MaterialTheme.typography.headlineSmall)
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Системный доступ Shizuku", style = MaterialTheme.typography.titleMedium)
+                        Text(shizukuStatus, style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = onRefreshShizuku, modifier = Modifier.fillMaxWidth()) {
+                            Text("Проверить подключение")
+                        }
+                        Button(onClick = onRequestShizukuPermission, modifier = Modifier.fillMaxWidth()) {
+                            Text("Разрешить доступ MobileAgent")
+                        }
+                        Text("Shizuku не даёт root. Доступ ограничен полномочиями ADB и разрешениями Android.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 Text(
                     "Голосовой ввод распознаёт русскую речь, Gemini понимает поручение, а ответы озвучиваются системным голосом Android.",
                     style = MaterialTheme.typography.bodyMedium
@@ -289,7 +348,7 @@ private fun AgentHome(
                 ) {
                     items(log) { entry -> Text(entry, style = MaterialTheme.typography.bodySmall) }
                 }
-                Text("MobileAgent 2.0.0", style = MaterialTheme.typography.labelSmall)
+                Text("MobileAgent 2.2.0", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
