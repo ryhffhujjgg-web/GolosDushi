@@ -68,11 +68,21 @@ class MainActivity : ComponentActivity() {
         if (!Shizuku.pingBinder()) return "Shizuku не запущен. Запусти службу и повтори."
         if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) return "Нет разрешения Shizuku для MobileAgent."
         return try {
-            val process = Shizuku.newProcess(
+            // Shizuku 13.1.5 marks newProcess private; invoke the library method reflectively.
+            // Commands are fixed here and cannot be supplied by the user or AI.
+            val method = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            method.isAccessible = true
+            val process = method.invoke(
+                null,
                 arrayOf("sh", "-c", "getprop ro.product.model; getprop ro.product.manufacturer; getprop ro.build.version.release; getprop ro.build.version.sdk; id"),
                 null,
                 null
-            )
+            ) as Process
             val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
             val error = process.errorStream.bufferedReader().use { it.readText() }.trim()
             val exitCode = process.waitFor()
