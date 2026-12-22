@@ -3,6 +3,12 @@ package ru.golosdushi.app
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.ActivityManager
+import android.media.AudioManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
 import android.net.Uri
 import android.provider.Settings
 import org.json.JSONObject
@@ -19,6 +25,9 @@ class AgentActionExecutor(context: Context) {
             "search_web" -> searchWeb(args.optString("query"))
             "search_youtube" -> searchYouTube(args.optString("query"))
             "open_settings" -> openSettings(args.optString("section"))
+            "device_info" -> deviceInfo()
+            "list_apps" -> listApps(args.optString("filter"))
+            "set_volume" -> setVolume(args.optInt("level", -1))
             else -> "Функция '$name' не поддерживается."
         }
     }
@@ -141,6 +150,29 @@ class AgentActionExecutor(context: Context) {
             )
             "Открываю системные настройки."
         }.getOrElse { "Не удалось открыть настройки: ${it.localizedMessage ?: "ошибка"}" }
+    }
+
+    private fun deviceInfo(): String {
+        val battery = appContext.getSystemService(BatteryManager::class.java)?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        val stat = StatFs(Environment.getDataDirectory().path)
+        val total = stat.totalBytes / (1024L * 1024L * 1024L)
+        val free = stat.availableBytes / (1024L * 1024L * 1024L)
+        val mem = appContext.getSystemService(ActivityManager::class.java)?.let { m -> ActivityManager.MemoryInfo().also { m.getMemoryInfo(it) } }
+        val ramTotal = (mem?.totalMem ?: 0L) / (1024L * 1024L * 1024L)
+        val ramFree = (mem?.availMem ?: 0L) / (1024L * 1024L * 1024L)
+        return "Устройство: " + Build.MANUFACTURER + " " + Build.MODEL + "\nAndroid: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\nБатарея: " + (if (battery >= 0) "$battery%" else "нет данных") + "\nОЗУ: " + ramFree + " из " + ramTotal + " ГБ свободно\nХранилище: " + free + " из " + total + " ГБ свободно"
+    }
+    private fun listApps(filter: String): String {
+        val apps = getLaunchableApps().sortedBy { it.label.lowercase(Locale.ROOT) }
+        val found = if (filter.isBlank()) apps else apps.filter { it.label.contains(filter, true) }
+        if (found.isEmpty()) return "Приложения не найдены."
+        return "Приложения (" + found.size + "):\n" + found.take(80).joinToString("\n") { "• " + it.label }
+    }
+    private fun setVolume(level: Int): String {
+        if (level !in 0..100) return "Укажи громкость от 0 до 100."
+        val audio = appContext.getSystemService(AudioManager::class.java) ?: return "Аудиосистема недоступна."
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        return runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, (max * level / 100.0).toInt(), 0); "Громкость установлена на " + level + "%." }.getOrElse { "Не удалось изменить громкость: " + (it.localizedMessage ?: "ограничение Android") }
     }
 
     private fun normalize(value: String): String =
