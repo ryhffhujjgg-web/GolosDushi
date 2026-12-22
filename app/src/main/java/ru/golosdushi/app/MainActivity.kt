@@ -256,7 +256,7 @@ private fun AgentHome(
     var diagnosticsResult by remember { mutableStateOf("Результат проверки пока отсутствует.") }
     var command by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val log = remember { mutableStateListOf("MobileAgent 3.0.0: сведения об устройстве, список приложений, громкость и запуск приложений.") }
+    val log = remember { mutableStateListOf("MobileAgent 4.1.0: сведения об устройстве, список приложений, громкость и запуск приложений.") }
 
     fun addLog(message: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
@@ -479,7 +479,7 @@ private fun AgentHome(
                 ) {
                     items(log) { entry -> Text(entry, style = MaterialTheme.typography.bodySmall) }
                 }
-                Text("MobileAgent 3.0.0", style = MaterialTheme.typography.labelSmall)
+                Text("MobileAgent 4.1.0", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
