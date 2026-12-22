@@ -11,47 +11,77 @@ class GeminiClient {
         prompt: String,
         executeAction: (String, JSONObject) -> String
     ): String {
-        val userTurn = JSONObject()
-            .put("role", "user")
-            .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+        val contents = JSONArray().put(
+            JSONObject()
+                .put("role", "user")
+                .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+        )
+        val actionResults = mutableListOf<String>()
+        val executedCalls = mutableSetOf<String>()
 
-        val firstRequest = baseRequest().put("contents", JSONArray().put(userTurn))
-        val firstResponse = post(apiKey, firstRequest)
-        val candidate = firstResponse.optJSONArray("candidates")?.optJSONObject(0)
-            ?: return "Gemini не вернул ответ."
+        // Agent loop: model -> tools -> observed results -> model.
+        // Bound the loop so a malformed tool plan cannot run forever.
+        repeat(MAX_AGENT_STEPS) {
+            val response = post(apiKey, baseRequest().put("contents", contents))
+            val candidate = response.optJSONArray("candidates")?.optJSONObject(0)
+                ?: return actionResults.lastOrNull()
+                    ?: "Gemini не вернул ответ."
 
-        val candidateContent = candidate.optJSONObject("content")
-            ?: return extractText(candidate).ifBlank { "Gemini вернул пустой ответ." }
-        val parts = candidateContent.optJSONArray("parts") ?: JSONArray()
-        val functionResponses = JSONArray()
-        val executed = mutableListOf<String>()
+            val candidateContent = candidate.optJSONObject("content")
+                ?: return extractText(candidate).ifBlank {
+                    actionResults.lastOrNull() ?: "Gemini вернул пустой ответ."
+                }
+            val parts = candidateContent.optJSONArray("parts") ?: JSONArray()
+            val functionResponses = JSONArray()
+            var callsInThisStep = 0
 
-        for (index in 0 until parts.length()) {
-            val functionCall = parts.optJSONObject(index)?.optJSONObject("functionCall") ?: continue
-            val name = functionCall.optString("name")
-            val args = functionCall.optJSONObject("args") ?: JSONObject()
-            val result = runCatching { executeAction(name, args) }
-                .getOrElse { "Действие не выполнено: ${it.localizedMessage ?: "ошибка"}" }
-            executed.add(result)
-            functionResponses.put(
-                JSONObject().put(
-                    "functionResponse",
-                    JSONObject()
-                        .put("name", name)
-                        .put("response", JSONObject().put("result", result))
-                )
+            for (index in 0 until parts.length()) {
+                val functionCall = parts.optJSONObject(index)?.optJSONObject("functionCall") ?: continue
+                val name = functionCall.optString("name").trim()
+                if (name.isBlank()) continue
+                val args = functionCall.optJSONObject("args") ?: JSONObject()
+                val callFingerprint = name + ":" + args.toString()
+                if (!executedCalls.add(callFingerprint)) {
+                    functionResponses.put(functionResponse(name, "Повтор такого же вызова в рамках поручения остановлен."))
+                    callsInThisStep++
+                    continue
+                }
+
+                val result = runCatching { executeAction(name, args) }
+                    .getOrElse { "Действие не выполнено: ${it.localizedMessage ?: it.javaClass.simpleName}" }
+                actionResults.add("$name: $result")
+                functionResponses.put(functionResponse(name, result))
+                callsInThisStep++
+            }
+
+            if (callsInThisStep == 0) {
+                val finalText = extractText(candidate).trim()
+                return finalText.ifBlank {
+                    actionResults.lastOrNull() ?: "Gemini вернул пустой ответ."
+                }
+            }
+
+            // Preserve the model's function-call turn, then return tool observations
+            // as a separate user turn, exactly as required by Gemini function calling.
+            contents.put(candidateContent)
+            contents.put(
+                JSONObject()
+                    .put("role", "user")
+                    .put("parts", functionResponses)
             )
         }
 
-        if (functionResponses.length() == 0) {
-            return extractText(candidate).ifBlank { "Gemini вернул пустой ответ." }
-        }
+        return actionResults.lastOrNull()
+            ?: "Остановил выполнение: превышено число шагов агента."
+    }
 
-        // Return tool results immediately instead of making a second sequential Gemini
-        // request just to rephrase them. This noticeably reduces command latency.
-        return executed.filter { it.isNotBlank() }.joinToString("\n").ifBlank {
-            "Gemini выбрал действие, но телефон не вернул результат."
-        }
+    private fun functionResponse(name: String, result: String): JSONObject {
+        return JSONObject().put(
+            "functionResponse",
+            JSONObject()
+                .put("name", name)
+                .put("response", JSONObject().put("result", result))
+        )
     }
 
     private fun baseRequest(): JSONObject {
@@ -219,5 +249,6 @@ class GeminiClient {
 
     companion object {
         private const val MODEL = "gemini-3.5-flash-lite"
+        private const val MAX_AGENT_STEPS = 4
     }
 }
