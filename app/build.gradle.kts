@@ -12,8 +12,8 @@ android {
         applicationId = "ru.golosdushi.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "2.3.1"
+        versionCode = 30
+        versionName = "3.0.0"
     }
 
     signingConfigs {
