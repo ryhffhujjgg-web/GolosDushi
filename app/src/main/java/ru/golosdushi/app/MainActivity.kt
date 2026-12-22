@@ -186,7 +186,15 @@ class MainActivity : ComponentActivity() {
             return actionExecutor.execute("open_website", JSONObject().put("url", target))
         }
 
-        return "Поддерживаются команды «найди запрос», «открой сайт» и «запусти приложение». Для остальных поручений используй Gemini."
+        return when {
+            lower == "device_info" || lower.contains("информация об устройстве") || lower.contains("характеристики телефона") ->
+                actionExecutor.execute("device_info", JSONObject())
+            lower == "list_apps" || lower.contains("список приложений") || lower.contains("какие приложения установлены") ->
+                actionExecutor.execute("list_apps", JSONObject())
+            lower.startsWith("громкость ") ->
+                actionExecutor.execute("set_volume", JSONObject().put("level", lower.removePrefix("громкость ").replace("%", "").trim().toIntOrNull() ?: -1))
+            else -> "Поддерживаются: «найди запрос», «открой сайт», «запусти приложение», «информация об устройстве», «список приложений», «громкость 50». Для сложных поручений используй Gemini."
+        }
     }
 }
 
@@ -212,7 +220,7 @@ private fun AgentHome(
     var diagnosticsResult by remember { mutableStateOf("Результат проверки пока отсутствует.") }
     var command by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val log = remember { mutableStateListOf("MobileAgent 2.0.0: подключён диспетчер действий. Доступны запуск приложений, сайты, поиск и настройки.") }
+    val log = remember { mutableStateListOf("MobileAgent 3.0.0: сведения об устройстве, список приложений, громкость и запуск приложений.") }
 
     fun addLog(message: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
@@ -406,7 +414,7 @@ private fun AgentHome(
                 ) {
                     items(log) { entry -> Text(entry, style = MaterialTheme.typography.bodySmall) }
                 }
-                Text("MobileAgent 2.2.0", style = MaterialTheme.typography.labelSmall)
+                Text("MobileAgent 3.0.0", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
