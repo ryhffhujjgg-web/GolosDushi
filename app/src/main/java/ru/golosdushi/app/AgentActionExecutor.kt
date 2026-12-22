@@ -17,6 +17,7 @@ class AgentActionExecutor(context: Context) {
             "launch_app" -> launchApp(args.optString("app_name"))
             "open_website" -> openWebsite(args.optString("url"))
             "search_web" -> searchWeb(args.optString("query"))
+            "search_youtube" -> searchYouTube(args.optString("query"))
             "open_settings" -> openSettings(args.optString("section"))
             else -> "Функция '$name' не поддерживается."
         }
@@ -111,6 +112,17 @@ class AgentActionExecutor(context: Context) {
             )
             "Открываю поиск Google по запросу: $query"
         }.getOrElse { "Не удалось открыть поиск: ${it.localizedMessage ?: "ошибка"}" }
+    }
+
+    private fun searchYouTube(query: String): String {
+        if (query.isBlank()) return "Не указан запрос для поиска в YouTube."
+        val uri = Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))
+        return runCatching {
+            appContext.startActivity(
+                Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            "Открываю результаты поиска YouTube: $query"
+        }.getOrElse { "Не удалось открыть поиск YouTube: ${it.localizedMessage ?: "ошибка"}" }
     }
 
     private fun openSettings(section: String): String {
