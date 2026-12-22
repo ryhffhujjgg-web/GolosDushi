@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -40,6 +41,7 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private val keyStore by lazy { ApiKeyStore(applicationContext) }
     private val geminiClient by lazy { GeminiClient() }
+    private val actionExecutor by lazy { AgentActionExecutor(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,21 +52,12 @@ class MainActivity : ComponentActivity() {
                 onClearKey = { keyStore.clear() },
                 onAskGemini = { prompt ->
                     val key = keyStore.read() ?: error("Сначала сохрани API-ключ Gemini.")
-                    geminiClient.ask(key, prompt)
+                    geminiClient.ask(key, prompt) { name, args ->
+                        actionExecutor.execute(name, args)
+                    }
                 },
                 onRunCommand = { command -> runAgentCommand(command) }
             )
-        }
-    }
-
-    private fun openUrl(url: String): String {
-        return try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            "Открываю: $url"
-        } catch (_: ActivityNotFoundException) {
-            "Не найдено приложение для открытия ссылок."
-        } catch (e: Exception) {
-            "Не удалось открыть ссылку: ${e.localizedMessage ?: "неизвестная ошибка"}"
         }
     }
 
@@ -77,23 +70,28 @@ class MainActivity : ComponentActivity() {
         if (searchPrefix != null) {
             val query = command.drop(searchPrefix.length).trim()
             if (query.isBlank()) return "Напиши, что нужно найти."
-            return openUrl("https://www.google.com/search?q=" + Uri.encode(query))
+            return actionExecutor.execute("search_web", JSONObject().put("query", query))
         }
 
-        val openPrefixes = listOf("открой ", "открыть ", "перейди ", "перейти ")
-        val openPrefix = openPrefixes.firstOrNull { lower.startsWith(it) }
-        if (openPrefix != null) {
-            var target = command.drop(openPrefix.length).trim()
-            if (target.isBlank()) return "Укажи адрес сайта, например: открой wikipedia.org"
-            if (!target.contains("://")) target = "https://$target"
-            val uri = runCatching { Uri.parse(target) }.getOrNull()
-            if (uri == null || uri.scheme !in listOf("http", "https") || uri.host.isNullOrBlank()) {
-                return "Пока поддерживаются только обычные веб-ссылки http и https."
+        val launchPrefixes = listOf("запусти ", "открой приложение ", "запусти приложение ")
+        val launchPrefix = launchPrefixes.firstOrNull { lower.startsWith(it) }
+        if (launchPrefix != null) {
+            val app = command.drop(launchPrefix.length).trim()
+            if (app.isBlank()) return "Укажи название приложения."
+            return actionExecutor.execute("launch_app", JSONObject().put("app_name", app))
+        }
+
+        if (lower.startsWith("открой ")) {
+            val target = command.drop("открой ".length).trim()
+            if (target.isBlank()) return "Укажи приложение или адрес сайта."
+            if (!target.contains(".") && !target.contains("://")) {
+                val result = actionExecutor.launchAppOrNull(target)
+                if (result != null) return result
             }
-            return openUrl(uri.toString())
+            return actionExecutor.execute("open_website", JSONObject().put("url", target))
         }
 
-        return "Пока доступны команды «найди запрос» и «открой сайт.ru». Для диалога с ИИ используй поле Gemini."
+        return "Поддерживаются команды «найди запрос», «открой сайт» и «запусти приложение». Для остальных поручений используй Gemini."
     }
 }
 
@@ -108,11 +106,11 @@ private fun AgentHome(
     var apiKeyInput by remember { mutableStateOf("") }
     var keySaved by remember { mutableStateOf(hasSavedKey) }
     var prompt by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf("Gemini пока не подключён.") }
+    var answer by remember { mutableStateOf("Gemini подключён. Теперь он может вызывать разрешённые функции телефона.") }
     var busy by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val log = remember { mutableStateListOf("MobileAgent 1.0.5: подготовлено подключение Gemini. Служба Accessibility удалена.") }
+    val log = remember { mutableStateListOf("MobileAgent 2.0.0: подключён диспетчер действий. Доступны запуск приложений, сайты, поиск и настройки.") }
 
     fun addLog(message: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
@@ -127,7 +125,7 @@ private fun AgentHome(
             ) {
                 Text("МОЙ АГЕНТ", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "ИИ-мозг Gemini и исполнительные функции телефона будут подключаться поэтапно.",
+                    "Gemini понимает поручение и вызывает функции телефона. Доступные действия расширяются поэтапно.",
                     style = MaterialTheme.typography.bodyMedium
                 )
 
@@ -184,12 +182,12 @@ private fun AgentHome(
 
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("Спросить Gemini", style = MaterialTheme.typography.titleMedium)
+                        Text("Поручение агенту", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(
                             value = prompt,
                             onValueChange = { prompt = it },
                             modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Например: составь план создания приложения") },
+                            placeholder = { Text("Например: открой YouTube или найди новости") },
                             minLines = 2
                         )
                         Button(
@@ -197,21 +195,21 @@ private fun AgentHome(
                                 val question = prompt.trim()
                                 if (question.isNotBlank() && keySaved && !busy) {
                                     busy = true
-                                    answer = "Gemini обрабатывает запрос…"
+                                    answer = "Gemini анализирует поручение…"
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) {
                                             runCatching { onAskGemini(question) }
                                                 .getOrElse { "Ошибка: ${it.localizedMessage ?: "не удалось выполнить запрос"}" }
                                         }
                                         answer = result
-                                        addLog(if (result.startsWith("Ошибка") || result.startsWith("Gemini не")) "Ответ Gemini получен с ошибкой." else "Получен ответ Gemini.")
+                                        addLog(if (result.startsWith("Ошибка") || result.startsWith("Gemini не")) "Запрос завершился с ошибкой." else "Поручение обработано.")
                                         busy = false
                                     }
                                 }
                             },
                             enabled = keySaved && prompt.isNotBlank() && !busy,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (busy) "Ожидание ответа…" else "Отправить запрос Gemini") }
+                        ) { Text(if (busy) "Выполняю…" else "Выполнить поручение") }
                         Spacer(Modifier.height(8.dp))
                         Text(answer, style = MaterialTheme.typography.bodyMedium)
                     }
@@ -219,12 +217,12 @@ private fun AgentHome(
 
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("Базовые команды телефона", style = MaterialTheme.typography.titleMedium)
+                        Text("Быстрые команды", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(
                             value = command,
                             onValueChange = { command = it },
                             modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Например: найди новости технологий") },
+                            placeholder = { Text("Например: открой Telegram") },
                             minLines = 1
                         )
                         Button(
@@ -247,7 +245,7 @@ private fun AgentHome(
                 ) {
                     items(log) { entry -> Text(entry, style = MaterialTheme.typography.bodySmall) }
                 }
-                Text("MobileAgent 1.0.5", style = MaterialTheme.typography.labelSmall)
+                Text("MobileAgent 2.0.0", style = MaterialTheme.typography.labelSmall)
             }
         }
     }

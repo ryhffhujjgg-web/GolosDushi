@@ -1,46 +1,162 @@
 package ru.golosdushi.app
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
 class GeminiClient {
-    fun ask(apiKey: String, prompt: String): String {
-        val endpoint =
-            "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
-        val body = JSONObject()
+    fun ask(
+        apiKey: String,
+        prompt: String,
+        executeAction: (String, JSONObject) -> String
+    ): String {
+        val userTurn = JSONObject()
+            .put("role", "user")
+            .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+
+        val firstRequest = baseRequest().put("contents", JSONArray().put(userTurn))
+        val firstResponse = post(apiKey, firstRequest)
+        val candidate = firstResponse.optJSONArray("candidates")?.optJSONObject(0)
+            ?: return "Gemini не вернул ответ."
+
+        val candidateContent = candidate.optJSONObject("content")
+            ?: return extractText(candidate).ifBlank { "Gemini вернул пустой ответ." }
+        val parts = candidateContent.optJSONArray("parts") ?: JSONArray()
+        val functionResponses = JSONArray()
+        val executed = mutableListOf<String>()
+
+        for (index in 0 until parts.length()) {
+            val functionCall = parts.optJSONObject(index)?.optJSONObject("functionCall") ?: continue
+            val name = functionCall.optString("name")
+            val args = functionCall.optJSONObject("args") ?: JSONObject()
+            val result = runCatching { executeAction(name, args) }
+                .getOrElse { "Действие не выполнено: ${it.localizedMessage ?: "ошибка"}" }
+            executed.add(result)
+            functionResponses.put(
+                JSONObject().put(
+                    "functionResponse",
+                    JSONObject()
+                        .put("name", name)
+                        .put("response", JSONObject().put("result", result))
+                )
+            )
+        }
+
+        if (functionResponses.length() == 0) {
+            return extractText(candidate).ifBlank { "Gemini вернул пустой ответ." }
+        }
+
+        val followUpContents = JSONArray()
+            .put(userTurn)
+            .put(candidateContent)
+            .put(JSONObject().put("role", "user").put("parts", functionResponses))
+        val followUp = baseRequest().put("contents", followUpContents)
+        val finalResponse = post(apiKey, followUp)
+        val finalCandidate = finalResponse.optJSONArray("candidates")?.optJSONObject(0)
+        val finalText = finalCandidate?.let { extractText(it) }.orEmpty()
+
+        return finalText.ifBlank { executed.joinToString("\n") }
+    }
+
+    private fun baseRequest(): JSONObject {
+        val declarations = JSONArray()
+            .put(
+                JSONObject()
+                    .put("name", "launch_app")
+                    .put("description", "Открывает установленное на телефоне приложение по его названию. Используй, когда пользователь просит открыть или запустить приложение.")
+                    .put(
+                        "parameters",
+                        JSONObject()
+                            .put("type", "OBJECT")
+                            .put(
+                                "properties",
+                                JSONObject().put(
+                                    "app_name",
+                                    JSONObject().put("type", "STRING").put("description", "Название приложения, например Telegram, YouTube, Spotify или Яндекс Музыка.")
+                                )
+                            )
+                            .put("required", JSONArray().put("app_name"))
+                    )
+            )
+            .put(
+                JSONObject()
+                    .put("name", "open_website")
+                    .put("description", "Открывает веб-сайт в браузере.")
+                    .put(
+                        "parameters",
+                        JSONObject()
+                            .put("type", "OBJECT")
+                            .put("properties", JSONObject().put("url", JSONObject().put("type", "STRING").put("description", "Адрес сайта.")))
+                            .put("required", JSONArray().put("url"))
+                    )
+            )
+            .put(
+                JSONObject()
+                    .put("name", "search_web")
+                    .put("description", "Открывает поиск Google по запросу пользователя.")
+                    .put(
+                        "parameters",
+                        JSONObject()
+                            .put("type", "OBJECT")
+                            .put("properties", JSONObject().put("query", JSONObject().put("type", "STRING").put("description", "Что найти в интернете.")))
+                            .put("required", JSONArray().put("query"))
+                    )
+            )
+            .put(
+                JSONObject()
+                    .put("name", "open_settings")
+                    .put("description", "Открывает соответствующий раздел системных настроек Android.")
+                    .put(
+                        "parameters",
+                        JSONObject()
+                            .put("type", "OBJECT")
+                            .put(
+                                "properties",
+                                JSONObject().put(
+                                    "section",
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put("enum", JSONArray().put("wifi").put("bluetooth").put("sound").put("display").put("location").put("general"))
+                                )
+                            )
+                            .put("required", JSONArray().put("section"))
+                    )
+            )
+
+        return JSONObject()
             .put(
                 "systemInstruction",
                 JSONObject().put(
                     "parts",
-                    org.json.JSONArray().put(
+                    JSONArray().put(
                         JSONObject().put(
                             "text",
-                            "Ты — ИИ-мозг Android-помощника MobileAgent. Отвечай по-русски, кратко и точно. " +
-                                "Пока ты только отвечаешь текстом и не можешь выполнять действия на телефоне. " +
-                                "Не утверждай, что выполнил действие, если инструмент ещё не был вызван."
+                            "Ты — ИИ-мозг Android-помощника MobileAgent. Отвечай по-русски. " +
+                                "Если пользователь просит открыть приложение, сайт, выполнить поиск или открыть системные настройки, " +
+                                "обязательно вызови подходящую функцию. Не говори, что действие выполнено, пока не получишь результат функции. " +
+                                "Не выдумывай действия, которых нет среди функций. Запросы на отправку сообщений, оплату, покупки, удаление данных " +
+                                "и передачу личной информации не выполняй: объясни, что такие действия потребуют отдельного безопасного подтверждения."
                         )
                     )
                 )
             )
+            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
             .put(
-                "contents",
-                org.json.JSONArray().put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put(
-                            "parts",
-                            org.json.JSONArray().put(JSONObject().put("text", prompt))
-                        )
+                "toolConfig",
+                JSONObject().put(
+                    "functionCallingConfig",
+                    JSONObject().put("mode", "AUTO")
                 )
             )
             .put(
                 "generationConfig",
-                JSONObject()
-                    .put("temperature", 0.3)
-                    .put("maxOutputTokens", 700)
+                JSONObject().put("temperature", 0.2).put("maxOutputTokens", 700)
             )
+    }
 
+    private fun post(apiKey: String, body: JSONObject): JSONObject {
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20000
@@ -50,7 +166,7 @@ class GeminiClient {
             setRequestProperty("x-goog-api-key", apiKey)
         }
 
-        return try {
+        try {
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
@@ -59,43 +175,36 @@ class GeminiClient {
 
             if (status !in 200..299) {
                 val message = json?.optJSONObject("error")?.optString("message")
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "HTTP $status"
-                return when (status) {
+                    ?.takeIf { it.isNotBlank() } ?: "HTTP $status"
+                val hint = when (status) {
                     400, 401 -> "Gemini не принял ключ или запрос: $message"
-                    403 -> "Google отказал в доступе. Возможно, бесплатный уровень API недоступен для этого проекта: $message"
-                    404 -> "Выбранная модель недоступна для проекта: $message"
-                    429 -> "Достигнут лимит запросов Gemini. Если проект работает на бесплатном уровне, повторите позже. Не подключайте Cloud Billing, если не хотите расходов: $message"
+                    403 -> "Google отказал в доступе. Проверь доступность API для проекта: $message"
+                    404 -> "Модель недоступна для проекта: $message"
+                    429 -> "Достигнут лимит запросов Gemini. Если используешь бесплатный уровень, повтори позже. Не подключай Cloud Billing, если не хочешь расходов: $message"
                     else -> "Ошибка Gemini (HTTP $status): $message"
                 }
+                throw IllegalStateException(hint)
             }
-
-            val candidates = json?.optJSONArray("candidates")
-            val parts = candidates?.optJSONObject(0)
-                ?.optJSONObject("content")
-                ?.optJSONArray("parts")
-            val answer = buildString {
-                if (parts != null) {
-                    for (i in 0 until parts.length()) {
-                        val part = parts.optJSONObject(i)
-                        val text = part?.optString("text").orEmpty()
-                        if (text.isNotBlank()) {
-                            if (isNotEmpty()) append("\n")
-                            append(text)
-                        }
-                    }
-                }
-            }
-            answer.ifBlank { "Gemini ответил, но текст ответа не найден." }
-        } catch (e: Exception) {
-            "Не удалось связаться с Gemini: ${e.localizedMessage ?: "проверь интернет-соединение"}"
+            return json ?: throw IllegalStateException("Gemini вернул некорректный JSON.")
         } finally {
             connection.disconnect()
         }
     }
 
+    private fun extractText(candidate: JSONObject): String {
+        val parts = candidate.optJSONObject("content")?.optJSONArray("parts") ?: return ""
+        return buildString {
+            for (i in 0 until parts.length()) {
+                val text = parts.optJSONObject(i)?.optString("text").orEmpty()
+                if (text.isNotBlank()) {
+                    if (isNotEmpty()) append("\n")
+                    append(text)
+                }
+            }
+        }
+    }
+
     companion object {
-        // Stable, cost-efficient model listed in Google's current model catalog.
         private const val MODEL = "gemini-3.5-flash-lite"
     }
 }
