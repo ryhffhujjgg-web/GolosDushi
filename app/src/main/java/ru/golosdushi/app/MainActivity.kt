@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -26,22 +25,34 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private val keyStore by lazy { ApiKeyStore(applicationContext) }
+    private val geminiClient by lazy { GeminiClient() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             AgentHome(
-                onOpenBrowser = { openUrl("https://www.google.com") },
-                onRunCommand = { command -> runAgentCommand(command) },
-                onOpenAccessibilitySettings = { openAccessibilitySettings() },
-                onReadScreen = { readScreenSnapshot() }
+                hasSavedKey = keyStore.read() != null,
+                onSaveKey = { keyStore.save(it) },
+                onClearKey = { keyStore.clear() },
+                onAskGemini = { prompt ->
+                    val key = keyStore.read() ?: error("Сначала сохрани API-ключ Gemini.")
+                    geminiClient.ask(key, prompt)
+                },
+                onRunCommand = { command -> runAgentCommand(command) }
             )
         }
     }
@@ -54,26 +65,6 @@ class MainActivity : ComponentActivity() {
             "Не найдено приложение для открытия ссылок."
         } catch (e: Exception) {
             "Не удалось открыть ссылку: ${e.localizedMessage ?: "неизвестная ошибка"}"
-        }
-    }
-
-    private fun openAccessibilitySettings(): String {
-        return try {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            "Открой «Установленные приложения» или «Скачанные приложения», выбери «MobileAgent — чтение экрана» и включи службу вручную."
-        } catch (e: Exception) {
-            "Не удалось открыть настройки специальных возможностей: ${e.localizedMessage ?: "ошибка"}"
-        }
-    }
-
-    private fun readScreenSnapshot(): String {
-        val prefs = getSharedPreferences("agent_screen", MODE_PRIVATE)
-        val snapshot = prefs.getString("snapshot", null)
-        val capturedAt = prefs.getString("captured_at", null)
-        return if (snapshot.isNullOrBlank()) {
-            "Снимок экрана пока отсутствует. Включи службу специальных возможностей, открой нужную страницу и нажми «Прочитать экран» ещё раз."
-        } else {
-            "Последний локальный снимок (${capturedAt ?: "время неизвестно"}):\n$snapshot"
         }
     }
 
@@ -102,20 +93,26 @@ class MainActivity : ComponentActivity() {
             return openUrl(uri.toString())
         }
 
-        return "Команда пока не распознана. Примеры: «найди погоду в Хельсинки» или «открой wikipedia.org»."
+        return "Пока доступны команды «найди запрос» и «открой сайт.ru». Для диалога с ИИ используй поле Gemini."
     }
 }
 
 @androidx.compose.runtime.Composable
 private fun AgentHome(
-    onOpenBrowser: () -> String,
-    onRunCommand: (String) -> String,
-    onOpenAccessibilitySettings: () -> String,
-    onReadScreen: () -> String
+    hasSavedKey: Boolean,
+    onSaveKey: (String) -> Unit,
+    onClearKey: () -> Unit,
+    onAskGemini: (String) -> String,
+    onRunCommand: (String) -> String
 ) {
+    var apiKeyInput by remember { mutableStateOf("") }
+    var keySaved by remember { mutableStateOf(hasSavedKey) }
+    var prompt by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf("Gemini пока не подключён.") }
+    var busy by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
-    var screenText by remember { mutableStateOf("Снимок экрана ещё не получен.") }
-    val log = remember { mutableStateListOf("MobileAgent 1.0.4 запущен. Чтение экрана доступно после ручного включения службы.") }
+    val scope = rememberCoroutineScope()
+    val log = remember { mutableStateListOf("MobileAgent 1.0.5: подготовлено подключение Gemini. Служба Accessibility удалена.") }
 
     fun addLog(message: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
@@ -130,56 +127,106 @@ private fun AgentHome(
             ) {
                 Text("МОЙ АГЕНТ", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Этап 2: чтение видимого текста экрана. Автоматические нажатия и ввод пока отключены.",
+                    "ИИ-мозг Gemini и исполнительные функции телефона будут подключаться поэтапно.",
                     style = MaterialTheme.typography.bodyMedium
                 )
+
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("Команды", style = MaterialTheme.typography.titleMedium)
+                        Text("Подключение Gemini", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "«найди запрос» — поиск в Google.\n«открой сайт.ru» — открытие сайта в выбранном браузере.",
+                            if (keySaved) "API-ключ сохранён на устройстве в зашифрованном виде."
+                            else "Вставь API-ключ из Google AI Studio. Не публикуй его и не добавляй в GitHub.",
                             style = MaterialTheme.typography.bodySmall
                         )
-                    }
-                }
-                Button(onClick = { addLog(onOpenBrowser()) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Открыть Google")
-                }
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("Доступ к экрану", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Служба может читать видимый текст других приложений. Данные снимка остаются в памяти приложения и не отправляются в интернет. Парольные и редактируемые поля исключаются. Не включай службу во время работы с конфиденциальными экранами, если не хочешь, чтобы их обычный видимый текст попал в локальный снимок.",
-                            style = MaterialTheme.typography.bodySmall
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = apiKeyInput,
+                            onValueChange = { apiKeyInput = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("API-ключ Gemini") },
+                            placeholder = { Text("Вставь ключ сюда") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Button(
-                            onClick = { addLog(onOpenAccessibilitySettings()) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Открыть настройки доступа") }
                         Button(
                             onClick = {
-                                screenText = onReadScreen()
-                                addLog("Запрошено чтение последнего снимка экрана.")
+                                if (apiKeyInput.isNotBlank()) {
+                                    runCatching { onSaveKey(apiKeyInput) }
+                                        .onSuccess {
+                                            keySaved = true
+                                            apiKeyInput = ""
+                                            answer = "Ключ сохранён на этом устройстве."
+                                            addLog("API-ключ Gemini сохранён локально.")
+                                        }
+                                        .onFailure {
+                                            answer = "Не удалось сохранить ключ: ${it.localizedMessage}"
+                                        }
+                                }
                             },
+                            enabled = apiKeyInput.isNotBlank(),
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Прочитать экран") }
-                        Spacer(Modifier.height(6.dp))
-                        Text(screenText, style = MaterialTheme.typography.bodySmall)
+                        ) { Text("Сохранить ключ на телефоне") }
+                        if (keySaved) {
+                            Button(
+                                onClick = {
+                                    onClearKey()
+                                    keySaved = false
+                                    apiKeyInput = ""
+                                    answer = "Ключ удалён с устройства."
+                                    addLog("API-ключ Gemini удалён.")
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Удалить сохранённый ключ") }
+                        }
                     }
                 }
+
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("Команда агенту", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(6.dp))
+                        Text("Спросить Gemini", style = MaterialTheme.typography.titleMedium)
+                        OutlinedTextField(
+                            value = prompt,
+                            onValueChange = { prompt = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Например: составь план создания приложения") },
+                            minLines = 2
+                        )
+                        Button(
+                            onClick = {
+                                val question = prompt.trim()
+                                if (question.isNotBlank() && keySaved && !busy) {
+                                    busy = true
+                                    answer = "Gemini обрабатывает запрос…"
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { onAskGemini(question) }
+                                                .getOrElse { "Ошибка: ${it.localizedMessage ?: "не удалось выполнить запрос"}" }
+                                        }
+                                        answer = result
+                                        addLog(if (result.startsWith("Ошибка") || result.startsWith("Gemini не")) "Ответ Gemini получен с ошибкой." else "Получен ответ Gemini.")
+                                        busy = false
+                                    }
+                                }
+                            },
+                            enabled = keySaved && prompt.isNotBlank() && !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (busy) "Ожидание ответа…" else "Отправить запрос Gemini") }
+                        Spacer(Modifier.height(8.dp))
+                        Text(answer, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Базовые команды телефона", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(
                             value = command,
                             onValueChange = { command = it },
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = { Text("Например: найди новости технологий") },
-                            minLines = 2
+                            minLines = 1
                         )
-                        Spacer(Modifier.height(8.dp))
                         Button(
                             onClick = {
                                 if (command.isNotBlank()) {
@@ -192,6 +239,7 @@ private fun AgentHome(
                         ) { Text("Выполнить команду") }
                     }
                 }
+
                 Text("Журнал действий", style = MaterialTheme.typography.titleMedium)
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f),
@@ -199,7 +247,7 @@ private fun AgentHome(
                 ) {
                     items(log) { entry -> Text(entry, style = MaterialTheme.typography.bodySmall) }
                 }
-                Text("MobileAgent 1.0.4", style = MaterialTheme.typography.labelSmall)
+                Text("MobileAgent 1.0.5", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
