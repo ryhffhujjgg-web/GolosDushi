@@ -8,18 +8,12 @@ import org.json.JSONObject
  * Keep declarations here; execution remains isolated in AgentActionExecutor.
  */
 object AgentToolRegistry {
-    private val toolNames = setOf(
-        "launch_app",
-        "open_website",
-        "search_web",
-        "search_youtube",
-        "open_settings",
-        "device_info",
-        "list_apps",
-        "set_volume"
-    )
-
-    fun isKnown(name: String): Boolean = name in toolNames
+    fun isKnown(name: String): Boolean {
+        val declarations = declarations()
+        return (0 until declarations.length()).any { index ->
+            declarations.optJSONObject(index)?.optString("name") == name
+        }
+    }
 
     fun declarations(): JSONArray {
         val declarations = JSONArray()
