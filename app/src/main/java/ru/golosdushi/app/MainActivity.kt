@@ -186,14 +186,16 @@ class MainActivity : ComponentActivity() {
             return actionExecutor.execute("open_website", JSONObject().put("url", target))
         }
 
+        val volumeMatch = Regex("""(?:громкость|звук)(?:\\s+на)?\\s+(?:установи\\s+)?(\\d{1,3})""").find(lower)
+            ?: Regex("""(?:установи|сделай|поставь)\\s+(?:громкость|звук)\\s+(?:на\\s+)?(\\d{1,3})""").find(lower)
         return when {
             lower == "device_info" || lower.contains("информация об устройстве") || lower.contains("характеристики телефона") ->
                 actionExecutor.execute("device_info", JSONObject())
             lower == "list_apps" || lower.contains("список приложений") || lower.contains("какие приложения установлены") ->
                 actionExecutor.execute("list_apps", JSONObject())
-            lower.startsWith("громкость ") ->
-                actionExecutor.execute("set_volume", JSONObject().put("level", lower.removePrefix("громкость ").replace("%", "").trim().toIntOrNull() ?: -1))
-            else -> "Поддерживаются: «найди запрос», «открой сайт», «запусти приложение», «информация об устройстве», «список приложений», «громкость 50». Для сложных поручений используй Gemini."
+            volumeMatch != null ->
+                actionExecutor.execute("set_volume", JSONObject().put("level", volumeMatch.groupValues[1].toIntOrNull() ?: -1))
+            else -> "Команда не распознана локально. Для сложных поручений используй Gemini."
         }
     }
 }
@@ -361,12 +363,32 @@ private fun AgentHome(
                         Button(
                             onClick = {
                                 val question = prompt.trim()
-                                if (question.isNotBlank() && keySaved && !busy) {
+                                if (question.isNotBlank() && !busy) {
                                     busy = true
-                                    answer = "Gemini анализирует поручение…"
+                                    val normalized = question.lowercase(Locale.ROOT)
+                                    val localCommand = normalized.startsWith("найди ") ||
+                                        normalized.startsWith("поиск ") || normalized.startsWith("ищи ") ||
+                                        normalized.startsWith("запусти ") || normalized.startsWith("открой ") ||
+                                        normalized.startsWith("открой приложение ") ||
+                                        normalized.contains("информация об устройстве") ||
+                                        normalized.contains("характеристики телефона") ||
+                                        normalized.contains("список приложений") ||
+                                        normalized.contains("какие приложения установлены") ||
+                                        Regex("""(?:громкость|звук).*\\d{1,3}""").containsMatchIn(normalized) ||
+                                        Regex("""(?:установи|сделай|поставь).*?(?:громкость|звук).*?\\d{1,3}""").containsMatchIn(normalized)
+                                    if (localCommand) {
+                                        answer = "Выполняю команду на телефоне…"
+                                    } else {
+                                        if (!keySaved) {
+                                            answer = "Для сложных поручений сначала сохрани API-ключ Gemini."
+                                            busy = false
+                                            return@Button
+                                        }
+                                        answer = "Gemini анализирует поручение…"
+                                    }
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) {
-                                            runCatching { onAskGemini(question) }
+                                            runCatching { if (localCommand) onRunCommand(question) else onAskGemini(question) }
                                                 .getOrElse { "Ошибка: ${it.localizedMessage ?: "не удалось выполнить запрос"}" }
                                         }
                                         answer = result
@@ -376,7 +398,7 @@ private fun AgentHome(
                                     }
                                 }
                             },
-                            enabled = keySaved && prompt.isNotBlank() && !busy,
+                            enabled = prompt.isNotBlank() && !busy,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(if (busy) "Выполняю…" else "Выполнить поручение") }
                         Spacer(Modifier.height(8.dp))
