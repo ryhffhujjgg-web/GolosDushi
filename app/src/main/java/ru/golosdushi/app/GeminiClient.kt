@@ -136,6 +136,10 @@ class GeminiClient {
                     )
             )
 
+            .put(JSONObject().put("name", "device_info").put("description", "Показывает модель телефона, версию Android, заряд, ОЗУ и свободное хранилище.").put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
+            .put(JSONObject().put("name", "list_apps").put("description", "Показывает приложения, которые Android разрешает запускать. Можно передать фильтр по названию.").put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("filter", JSONObject().put("type", "STRING")))))
+            .put(JSONObject().put("name", "set_volume").put("description", "Устанавливает громкость мультимедиа от 0 до 100 процентов.").put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("level", JSONObject().put("type", "INTEGER"))).put("required", JSONArray().put("level"))))
+
         return JSONObject()
             .put(
                 "systemInstruction",
@@ -147,7 +151,7 @@ class GeminiClient {
                             "Ты — ИИ-мозг Android-помощника MobileAgent. Отвечай по-русски. " +
                                 "Если пользователь просит открыть приложение, сайт, выполнить поиск или открыть системные настройки, " +
                                 "обязательно вызови подходящую функцию. Если пользователь просит открыть YouTube и найти в нём музыку, видео или тему, вызови search_youtube с точным запросом; при необходимости также вызови launch_app для YouTube. Не заменяй поиск простым запуском приложения. Не говори, что действие выполнено, пока не получишь результат функции. " +
-                                "Не выдумывай действия, которых нет среди функций. Запросы на отправку сообщений, оплату, покупки, удаление данных " +
+                                "Используй device_info для сведений о телефоне, list_apps для списка приложений и set_volume для изменения громкости. Для одного поручения можно вызвать несколько безопасных функций. Не выдумывай действия, которых нет среди функций. Запросы на отправку сообщений, оплату, покупки, удаление данных " +
                                 "и передачу личной информации не выполняй: объясни, что такие действия потребуют отдельного безопасного подтверждения."
                         )
                     )
