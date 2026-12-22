@@ -168,12 +168,14 @@ class MainActivity : ComponentActivity() {
         stopService(Intent(this, JarvisService::class.java).setAction(JarvisService.ACTION_STOP))
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == JARVIS_PERMISSION_REQUEST && grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         ) startJarvisService()
-    }\n\n    override fun onResume() {
+    }
+
+    override fun onResume() {
         super.onResume()
         refreshShizukuStatus()
     }
