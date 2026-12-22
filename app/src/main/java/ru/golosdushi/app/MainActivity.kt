@@ -63,6 +63,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+    private fun runShizukuDiagnostics(): String {
+        if (!Shizuku.pingBinder()) return "Shizuku не запущен. Запусти службу и повтори."
+        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) return "Нет разрешения Shizuku для MobileAgent."
+        return try {
+            val process = Shizuku.newProcess(
+                arrayOf("sh", "-c", "getprop ro.product.model; getprop ro.product.manufacturer; getprop ro.build.version.release; getprop ro.build.version.sdk; id"),
+                null,
+                null
+            )
+            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+            val error = process.errorStream.bufferedReader().use { it.readText() }.trim()
+            val exitCode = process.waitFor()
+            if (exitCode == 0 && output.isNotBlank()) {
+                val parts = output.lines()
+                "Модель: ${parts.getOrNull(0).orEmpty()}\nПроизводитель: ${parts.getOrNull(1).orEmpty()}\nAndroid: ${parts.getOrNull(2).orEmpty()}\nSDK: ${parts.getOrNull(3).orEmpty()}\nПрава процесса: ${parts.getOrNull(4).orEmpty()}"
+            } else "Команда завершилась с кодом $exitCode. ${error.ifBlank { output }}"
+        } catch (e: Exception) {
+            "Ошибка Shizuku: ${e.localizedMessage ?: e.javaClass.simpleName}"
+        }
+    }
+
     private fun requestShizukuPermission() {
         if (!Shizuku.pingBinder()) {
             refreshShizukuStatus()
@@ -91,6 +113,7 @@ class MainActivity : ComponentActivity() {
                 shizukuStatus = shizukuStatus.value,
                 onRefreshShizuku = { refreshShizukuStatus() },
                 onRequestShizukuPermission = { requestShizukuPermission() },
+                onRunShizukuDiagnostics = { runShizukuDiagnostics() },
                 hasSavedKey = keyStore.read() != null,
                 onSaveKey = { keyStore.save(it) },
                 onClearKey = { keyStore.clear() },
@@ -160,6 +183,7 @@ private fun AgentHome(
     shizukuStatus: String,
     onRefreshShizuku: () -> Unit,
     onRequestShizukuPermission: () -> Unit,
+    onRunShizukuDiagnostics: () -> String,
     hasSavedKey: Boolean,
     onSaveKey: (String) -> Unit,
     onClearKey: () -> Unit,
@@ -218,6 +242,9 @@ private fun AgentHome(
                         }
                         Button(onClick = onRequestShizukuPermission, modifier = Modifier.fillMaxWidth()) {
                             Text("Разрешить доступ MobileAgent")
+                        }
+                        Button(onClick = { answer = onRunShizukuDiagnostics() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Проверить системный доступ")
                         }
                         Text("Shizuku не даёт root. Доступ ограничен полномочиями ADB и разрешениями Android.",
                             style = MaterialTheme.typography.bodySmall)
