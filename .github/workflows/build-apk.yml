@@ -1,9 +1,9 @@
-name: Build Android APK
+name: Build MobileAgent APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, agent-rebuild ]
 
 permissions:
   contents: read
@@ -21,8 +21,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # GitHub-hosted Ubuntu images already contain the Android SDK.
-      # Avoid setup-android's obsolete default package "tools".
       - name: Install Android SDK packages
         shell: bash
         run: |
@@ -47,7 +45,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Golos-Dushi-debug-apk
+          name: MobileAgent-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
